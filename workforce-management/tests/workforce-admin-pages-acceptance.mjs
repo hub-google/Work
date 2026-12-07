@@ -8,6 +8,8 @@ const readRpcs=new Set(['wm_list_leave_cancellations','wm_get_availability_polic
 const month='2070-01';
 const leaveVersionDay='2069-11-15';
 const pairedPunchDay='2068-03-03';
+const reportLeaveDay='2067-05-05',reportLeaveNext='2067-06-05';
+const reportLeaveOld='模擬公益假舊稱',reportLeaveNew='模擬公益假新稱',reportTraining='模擬教育訓練假';
 
 function dateShift(days){
  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
@@ -88,6 +90,15 @@ async function readonlyRoute(context,company,forward){
     const rows=day===leaveVersionDay?[{tenant_id:tenant,leave_kind:'annual',effective_from:leaveVersionDay,
      label:'模擬週年特休版本',yearly_basis:'anniversary',balance_required:false,carryover_hours:7.25,
      approval_levels:3,requires_document:true,is_active:false}]:[];
+    return route.fulfill({headers:{'access-control-allow-origin':pages},json:rows});
+   }
+   if(path==='/rest/v1/wm_leave_policies'&&m==='GET'&&u.searchParams.get('order')==='effective_from.desc'){
+    const tenant=await verifiedTenant();
+    assert.equal(u.searchParams.get('tenant_id'),'eq.'+tenant);
+    const rows=[['custom_report_help','2067-06-01',reportLeaveNew],['custom_report_class','2067-06-01',reportLeaveOld],
+     ['custom_report_class','2067-03-01',reportTraining],['custom_report_help','2067-01-01',reportLeaveOld]]
+     .map(([leave_kind,effective_from,label],index)=>({
+      id:'8fb00000-0000-4000-8000-00000000000'+(index+1),tenant_id:tenant,leave_kind,effective_from,label}));
     return route.fulfill({headers:{'access-control-allow-origin':pages},json:rows});
    }
    if(path==='/rest/v1/wm_punches'&&m==='GET'&&u.searchParams.get('punched_at')==='gte.2068-03-01T16:00:00.000Z'){
@@ -371,6 +382,21 @@ export async function runAdminFeatureAcceptance({browser,account,company,foreign
     assert.match((await readFile(await file.path(),'utf8')).split(/\r?\n/).at(-1),/,"","未完成"$/);
    }finally{await file.delete();}
    await shot('19-admin-simulated-missing-break-detail',{target:result,mask:[result.locator('tbody tr td:nth-child(-n+3)')]});
+  });
+  await check('企業請假報表：改名後仍依迄日選到原假別（模擬規則，唯讀）',async()=>{
+   await nav(p,'reports');
+   await p.locator('#detailMode').selectOption('leave');
+   const from=p.locator('#detailFrom'),to=p.locator('#detailTo'),choices=p.locator('#detailLeaveKind');
+   await from.fill('2067-05-01');
+   await to.fill(reportLeaveDay);
+   await choices.selectOption({label:reportLeaveOld});
+   assert.equal(await choices.inputValue(),'custom_report_help');
+   assert.equal(await choices.locator('option[value="custom_report_class"]').innerText(),reportTraining);
+   await shot('20-admin-simulated-leave-report-history',{target:p.locator('#detailLeaveField')});
+   await to.fill(reportLeaveNext);
+   assert.equal(await choices.inputValue(),'custom_report_help');
+   assert.equal(await choices.locator('option:checked').innerText(),reportLeaveNew);
+   assert.equal(await choices.locator('option[value="custom_report_class"]').innerText(),reportLeaveOld);
   });
   assert.deepEqual(guard.blocked,[],'Unexpected request blocked by the read-only QA browser');
  }finally{await context.close();}

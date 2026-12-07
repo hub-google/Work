@@ -4487,6 +4487,28 @@ function wfDetailFilterOptions(items,label,selected){
   return '<option value="'+esc(selected)+'" selected disabled>原篩選已不可用，請重新選擇</option>'+options(items,label);
  return options(items,label,selected);
 }
+function wfReportLeaveOptions(through,selected){
+ const defaults=new Map([['annual','特休'],['personal','事假'],['sick','病假'],['other','其他假']]);
+ const policies=app.data?.leavePolicies||[];
+ let items;
+ if(app.mode==='real'&&wfAdminMode){
+  const asOf=wfValidWeeklyDate(through)?through:today();
+  const versions=policies.filter(p=>p.tenant_id===app.tenantId&&p.leave_kind&&typeof p.label==='string'&&
+    p.label.trim()&&wfValidWeeklyDate(p.effective_from)).sort((a,b)=>a.effective_from.localeCompare(b.effective_from));
+  const known=new Map(defaults),upcoming=new Map();
+  for(const policy of versions){
+   if(policy.effective_from<=asOf)known.set(policy.leave_kind,policy.label);
+   else if(!upcoming.has(policy.leave_kind))upcoming.set(policy.leave_kind,policy.label);
+  }
+  // A known future policy must not erase the filter for a legacy record of the same kind.
+  items=[...new Set([...known.keys(),...upcoming.keys()])].map(id=>({id,
+   label:known.get(id)??upcoming.get(id)+'（迄日尚無版本）'}));
+ }else{
+  const codes=[...new Set([...defaults.keys(),...policies.map(p=>p.leave_kind)].filter(Boolean))];
+  items=codes.map(id=>({id,label:kind(id)}));
+ }
+ return '<option value="">全部已核准假別</option>'+wfDetailFilterOptions(items,item=>item.label,selected);
+}
 function wfAttendanceDetailInScope(){
  const detail=app.attendanceDetail;
  if(detail?.scope!==wfWorkspaceScope())return null;
@@ -4944,7 +4966,6 @@ reports=function(){
  const d=wfCurrentAttendanceDetail(),saved=wfAttendanceDetailDraftInScope()||wfAttendanceDetailInScope(),rows=d?.rows||[],
   isLeave=saved?.mode==='leave',compare=saved?.mode==='compare',isRaw=saved?.mode==='events';
  const jobs=[...new Set(me.map(m=>m.job_title).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-TW'));
- const leaveKinds=[...new Set(['annual','personal','sick','other',...(app.data.leavePolicies||[]).map(p=>p.leave_kind)].filter(Boolean))];
  const dates='<div class="toolbar">'+
   '<div class="field"><label for="detailFrom">起日</label><input type="date" id="detailFrom" value="'+esc(saved?.from??dayAdd(today(),-7))+'"></div>'+
   '<div class="field"><label for="detailTo">迄日</label><input type="date" id="detailTo" value="'+esc(saved?.to??today())+'"></div>'+
@@ -4961,8 +4982,8 @@ reports=function(){
   '<option value="leave" '+(isLeave?'selected':'')+'>已核准請假</option>'+
   '<option value="compare" '+(compare?'selected':'')+'>排班與原始出勤對照</option></select></div>'+
   '<div class="field" id="detailLeaveField" '+(isLeave?'':'hidden')+'><label for="detailLeaveKind">假別</label>'+
-  '<select id="detailLeaveKind"><option value="">全部已核准假別</option>'+
-  wfDetailFilterOptions(leaveKinds.map(id=>({id})),item=>kind(item.id),saved?.leaveKind)+'</select></div></div>'+
+  '<select id="detailLeaveKind">'+wfReportLeaveOptions(saved?.to,saved?.leaveKind)+'</select>'+
+  (app.mode==='real'&&wfAdminMode?'<span class="muted">選項名稱依查詢迄日；明細沿用假單原版本。</span>':'')+'</div></div>'+
   '<div class="flex"><button class="btn primary" data-extra="runAttendanceDetail">查詢出勤明細</button>'+
   '<button class="btn" data-extra="exportAttendanceDetail" '+(!d?'disabled':'')+'>下載明細 CSV</button>'+
   '<button class="btn" data-extra="exportAttendanceXlsx" '+(!d?'disabled':'')+'>下載明細 Excel (.xlsx)</button></div>';
@@ -4983,9 +5004,11 @@ reports=function(){
 };
 for(const event of ['input','change'])$('appContent').addEventListener(event,e=>{
  if(!['detailFrom','detailTo','detailBranch','detailDepartment','detailMember','detailJobTitle','detailMode','detailLeaveKind'].includes(e.target.id))return;
- const c=wfReportDetailCriteria(),leave=$('detailLeaveField');
+ const c=wfReportDetailCriteria(),leave=$('detailLeaveField'),choice=$('detailLeaveKind');
+ if(choice&&app.mode==='real'&&wfAdminMode&&(e.target.id==='detailTo'||e.target.id==='detailMode'))
+  choice.innerHTML=wfReportLeaveOptions(c.to,choice.value);
  app.attendanceDetailDraft={scope:wfWorkspaceScope(),role:role(),
-  values:{...c,leaveKind:$('detailLeaveKind')?.value.trim()||''}};
+  values:{...c,leaveKind:choice?.value.trim()||''}};
  if(leave)leave.hidden=c.mode!=='leave';
  wfInvalidateAttendanceDetail('條件已變更，請重新查詢，再查看或下載明細。',c.mode);
 });
