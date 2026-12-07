@@ -35,7 +35,7 @@ function fixture({csv=good,invalidBytes=false,size,confirmHook,branches,receipt=
  vm.runInContext(source.slice(workspace,source.indexOf('\n}',workspace)+2)+
   between('function wfUserError(','function status(')+
   between('function wfCsvCellText(','const wfDetailPunchHeaders')+
-  between('function csvRows(','function downloadCsv(')+
+  between('const WF_EMPLOYMENT_TYPES=','function downloadCsv(')+
   between('function wfCsvImportAllowed(','app.autoSuggestions=null;\nfunction wfAutoWeekWindows('),env);
  return {env,app,confirms,writes,toasts,input,started,nodes,roleState,finish:()=>resolve(bytes),close:()=>{activeInput=null;},
   newInput:()=>{activeInput={files:[{...input.files[0]}]};},
@@ -154,4 +154,17 @@ test('spreadsheet-safe sample branch references round trip without broadening or
  const explicit=ambiguous.env.csvRows(makeCsv('branch-A'));
  assert.equal(explicit.rows[0].branch_id,'branch-A');
  assert.equal(f.writes.length+ambiguous.writes.length,0);
+});
+
+test('hourly is a distinct real employment type and the trial refuses a lossy import',()=>{
+ const f=fixture(),csv='employee_code,name,branch,employment_type\nHOURS-A,Fixture A,Main Branch,計時\nHOURS-B,Fixture B,Main Branch,hourly';
+ let parsed=f.env.csvRows(csv);
+ assert.equal(parsed.issues.length,0);
+ assert.equal(parsed.rows.map(x=>x.employment_type).join(','),'hourly,hourly');
+ assert.match(f.env.wfCsvPreviewMarkup(parsed),/員工／計時/);
+ f.app.mode='demo';
+ parsed=f.env.csvRows(csv);
+ assert.equal(parsed.rows.length,0);
+ assert.equal(parsed.issues.length,2);
+ assert.match(parsed.issues[0].reasons[0],/試用版無法保存計時類型/);
 });

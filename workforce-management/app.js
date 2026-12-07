@@ -743,7 +743,7 @@ function approvals(){
 }
 function employees(){
  heading(manager()?'<button class="btn primary" data-action="newEmployee">＋ 新增員工</button>':'');
- const rows=(app.data.members||[]).map(x=>tr(['<span class="person"><span class="avatar">'+esc(x.display_name[0]||'?')+'</span>'+esc(x.display_name)+'</span>',esc(x.employee_code),esc(branch(x.branch_id)?.name||'—'),esc(({owner:'擁有者',manager:'店長',hr:'人資',employee:'員工'})[x.role]||'角色不明'),esc(x.employment_type==='part_time'?'兼職':'正職'),status(x.status)]));
+ const rows=(app.data.members||[]).map(x=>tr(['<span class="person"><span class="avatar">'+esc(x.display_name[0]||'?')+'</span>'+esc(x.display_name)+'</span>',esc(x.employee_code),esc(branch(x.branch_id)?.name||'—'),esc(({owner:'擁有者',manager:'店長',hr:'人資',employee:'員工'})[x.role]||'角色不明'),esc(wfEmploymentLabel(x.employment_type)),status(x.status)]));
  $('appContent').innerHTML=panel('企業員工　'+app.data.members.length+' 人',table(['姓名','員工編號','分店','角色','聘僱型態','狀態'],rows))+
  panel('分店據點',table(['分店','定位打卡','範圍'],app.data.branches.map(x=>tr([esc(x.name),x.gps_required?'需要 GPS':'未強制 GPS',esc(x.radius_m)+' 公尺']))),manager()?'<button class="btn small" data-action="newBranch">＋ 新增分店</button>':'')+
  '<div class="notice warning">試用版員工為示範資料。正式企業可在「組織與權限」邀請員工，在「LINE 通知」綁定帳號。</div>';
@@ -2150,6 +2150,10 @@ employees=function(){
    '<button class="btn" data-extra="sampleCsv">下載範例 CSV</button></div>'));
  }
 };
+const WF_EMPLOYMENT_TYPES=new Map([['full_time','正職'],['part_time','兼職'],['hourly','計時']]);
+const wfEmploymentLabel=code=>WF_EMPLOYMENT_TYPES.get(code)||'聘僱型態不明';
+// The isolated trial backend only retains full-time and part-time values.
+const wfEmploymentAvailable=code=>WF_EMPLOYMENT_TYPES.has(code)&&(app.mode!=='demo'||code!=='hourly');
 function csvRows(text){
  const source=String(text||'').replace(/^\uFEFF/,'');
  const limit=app.mode==='demo'?20:200,records=[];
@@ -2206,7 +2210,7 @@ function csvRows(text){
   let role=String(r[rolecol]||'employee').trim().toLowerCase();
   role=({'員工':'employee','主管':'manager','店長':'manager','人資':'hr'})[role]||role;
   let employment_type=String(r[typecol]||'full_time').trim().toLowerCase();
-  employment_type=({'正職':'full_time','兼職':'part_time','計時':'hourly'})[employment_type]||employment_type;
+  employment_type=[...WF_EMPLOYMENT_TYPES].find(([,label])=>label===employment_type)?.[0]??employment_type;
   const x={code:String(r[code]||'').trim(),name:String(r[name]||'').trim(),branch_id:branchRecord?.id,role,employment_type};
   const reasons=[];
   if(problem)reasons.push(problem);
@@ -2217,7 +2221,8 @@ function csvRows(text){
   if(!x.name)reasons.push('缺少姓名');
   else if([...x.name].length>100)reasons.push('姓名超過 100 字');
   if(!['employee','manager','hr'].includes(role))reasons.push('角色格式不正確');
-  if(!['full_time','part_time','hourly'].includes(employment_type))reasons.push('聘僱類型格式不正確');
+  if(!WF_EMPLOYMENT_TYPES.has(employment_type))reasons.push('聘僱類型格式不正確');
+  else if(!wfEmploymentAvailable(employment_type))reasons.push('試用版無法保存計時類型；正式企業可匯入計時人員');
   if(reasons.length){issues.push({line,reasons});continue;}
   const duplicate=seen.has(x.code);
   if(duplicate)duplicates++;
@@ -2262,7 +2267,7 @@ function wfCsvPreviewMarkup(p){
   '<p><strong>整批尚不可匯入；請修正檔案後重新檢查。</strong></p>'+
   show(p.issues,rows=>table(['檔案起始列','原因'],rows.map(r=>tr([r.line,esc(r.reasons.join('；'))]))),'筆錯誤'):'';
  const valid=p.review.length?show(p.review,rows=>table(['檔案起始列','員工編號','姓名','分店','角色／聘僱','狀態'],
-  rows.map(r=>tr([r.line,esc(r.code),esc(r.name),esc(r.branch),esc((({owner:'企業負責人',hr:'人資',manager:'主管',employee:'員工'})[r.role]||'角色不明')+'／'+(({full_time:'正職',part_time:'兼職',hourly:'計時',contract:'約聘'})[r.employmentType]||'聘僱型態不明')),
+  rows.map(r=>tr([r.line,esc(r.code),esc(r.name),esc(r.branch),esc((({owner:'企業負責人',hr:'人資',manager:'主管',employee:'員工'})[r.role]||'角色不明')+'／'+wfEmploymentLabel(r.employmentType)),
    r.duplicate?'同檔重複，匯入時略過':'格式正確']))),'筆明細'):'';
  return tally+errors+valid;
 }

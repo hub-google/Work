@@ -175,7 +175,7 @@ export async function runAdminFeatureAcceptance({browser,account,company,foreign
    await shot('08-admin-leave-balance',{mask:[member]});
   });
 
-  await check('企業 CSV：自帶範例原樣預覽，未執行匯入',async()=>{
+  await check('企業 CSV：範本回讀與計時分類預覽，未執行匯入',async()=>{
    await nav(p,'employees');
    const downloading=p.waitForEvent('download');
    await p.locator('[data-extra="sampleCsv"]').click();
@@ -185,9 +185,13 @@ export async function runAdminFeatureAcceptance({browser,account,company,foreign
    finally{await file.delete();}
    assert.match(buffer.toString('utf8'),/CSV001.+測試小華/);
    await p.locator('[data-extra="importCsv"]').click();
-   await p.locator('#csvFile').setInputFiles({name:'workforce-employee-template.csv',mimeType:'text/csv',buffer});
+   const hourlyCsv=buffer.toString('utf8').replace(/,"員工","正職"(?=\r?\n|$)/,',"員工","計時"');
+   assert.notEqual(hourlyCsv,buffer.toString('utf8'),'Template must supply an editable employment column');
+   await p.locator('#csvFile').setInputFiles({name:'workforce-employee-template.csv',mimeType:'text/csv',buffer:Buffer.from(hourlyCsv)});
    await p.locator('[data-extra="previewImport"]').click();
    await p.locator('#wfCsvPreviewResult').getByText(/共 2 筆，格式正確 2 筆，需修正 0 筆/).waitFor();
+   const hourly=p.locator('#wfCsvPreviewResult tbody tr').filter({hasText:'CSV001'});
+   assert.equal(await hourly.getByText('員工／計時',{exact:true}).count(),1);
    assert.equal(await p.locator('#wfCsvConfirm').isEnabled(),true);
    await shot('09-admin-csv-preview-only',{target:p.locator('#wfCsvPreviewResult'),mask:[p.locator('#wfCsvPreviewResult tbody tr td:nth-child(4)')]});
    await p.locator('#overlay [data-action="closeModal"]').first().click();

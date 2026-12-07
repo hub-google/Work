@@ -51,7 +51,7 @@ test('auto schedule makes fair, nonoverlapping Monday suggestions',()=>{
  assert.equal(result.suggestions[0].starts_at,'2026-11-09T01:00:00.000Z');
 });
 test('CSV parser supports Chinese headers, quoted commas and branch lookup',()=>{
- const start=src.indexOf('function csvRows(text){'),end=src.indexOf('function downloadCsv(){',start);
+ const start=src.indexOf('const WF_EMPLOYMENT_TYPES='),end=src.indexOf('function downloadCsv(){',start);
  assert.ok(start>0&&end>start);
  const fn=new Function('app',src.slice(start,end)+';return csvRows;')({
   mode:'demo',data:{branches:[{id:'b1',name:'台北,中山店'}]}});
