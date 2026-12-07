@@ -1,6 +1,9 @@
 name: Work 工作怪獸 LINE OA 圖文選單（獨立憑證）
 
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/workforce-line-rich-menu.yml']
   workflow_dispatch:
     inputs:
       operation:
@@ -52,7 +55,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      WORK_LINE_OA_ENV: ${{ inputs.mini_environment || 'developing' }}
+      WORK_LINE_OA_ENV: ${{ inputs.mini_environment || 'published' }}
     steps:
       - uses: actions/checkout@v4
       - name: Install reproducible image renderer
@@ -68,6 +71,41 @@ jobs:
           python3 -m py_compile .github/scripts/publish_workforce_rich_menu.py
           python3 -m unittest discover -s .github/scripts -p 'test_workforce_rich_menu.py' -v
           python3 .github/scripts/publish_workforce_rich_menu.py --validate
+      - name: 一次性確認工作怪獸 OA 及 LINE 入口
+        if: ${{ github.event_name == 'push' }}
+        env:
+          WORK_LINE_MESSAGING_CHANNEL_ID: ${{ secrets.WORK_LINE_MESSAGING_CHANNEL_ID }}
+          WORK_LINE_MESSAGING_ACCESS_TOKEN: ${{ secrets.WORK_LINE_MESSAGING_ACCESS_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import os,sys,json,urllib.request,urllib.error
+          sys.path.insert(0,'.github/scripts')
+          import publish_workforce_rich_menu as p
+          token=os.environ.get('WORK_LINE_MESSAGING_ACCESS_TOKEN','')
+          channel=os.environ.get('WORK_LINE_MESSAGING_CHANNEL_ID','')
+          if token and channel:
+              p.validate_token(token,channel)
+              bot=p.call('api.line.me','/v2/bot/info','GET',token)
+              print('OA:',json.dumps({k:bot.get(k) for k in ('displayName','basicId','premiumId')},ensure_ascii=False))
+              try:
+                  current=p.call('api.line.me','/v2/bot/user/all/richmenu','GET',token)
+                  menu=p.call('api.line.me','/v2/bot/richmenu/'+current['richMenuId'],'GET',token)
+                  print('Current default menu:',menu.get('name',''))
+              except RuntimeError as e:
+                  if 'HTTP 404' not in str(e):raise
+                  print('No default rich menu')
+          else:
+              print('Work-specific GitHub credentials missing; cannot verify OA identity.')
+          for env,id in p.MINI.items():
+              try:
+                  req=urllib.request.Request('https://liff.line.me/'+id+'?tab=punch',headers={'User-Agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 LINE/15.20.0'})
+                  with urllib.request.urlopen(req,timeout=20) as resp:
+                      from urllib.parse import urlsplit
+                      u=urlsplit(resp.geturl())
+                      print(env,'HTTP',resp.status,'endpoint host/path:',u.hostname,u.path)
+              except Exception as e:
+                  print(env,'Could not verify endpoint:',type(e).__name__)
+          PY
       - name: Publish WORKFORCE OA rich menu (secrets never printed)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'publish' }}
         shell: bash
