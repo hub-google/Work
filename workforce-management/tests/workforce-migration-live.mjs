@@ -18,4 +18,22 @@ try{
   await check('固定角色登入 '+id,async()=>{const u=ORG_QA_USERS.find(x=>x.id===id);const ctx=await browser.newContext({viewport:id==='staffA'?{width:390,height:844}:{width:1440,height:900}});const p=await ctx.newPage();try{await p.goto(base+'admin/?view=login');const form=p.locator('#overlay form[data-form="auth"]');await form.locator('[name="email"]').fill(u.email);await form.locator('[name="password"]').fill(u.password);await form.locator('#authSubmit').click();await p.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步'&&document.querySelector('#modePill')?.classList.contains('real-pill'),null,{timeout:45000});const names=await p.locator('#tenantPicker option').allTextContents();assert.ok(names.includes(company),'Expected isolated QA company');assert.ok(!names.includes(company===ORG_QA_COMPANY?ORG_QA_COMPANY_B:ORG_QA_COMPANY),'Cross-tenant data exposed');if(id==='staffA'||id==='external'){const role=await p.locator('#wfIdentity').textContent();if(role.includes('一般員工')){assert.equal(await p.locator('#pageTitle').textContent(),'員工請使用 LINE');assert.equal(await p.locator('#nav button:visible').count(),0);}}await snap(p,'04-'+id);await p.locator('#authBtn').click();}finally{await ctx.close();}});
  }
  await check('獨立 MINI App',async()=>{const p=await browser.newPage({viewport:{width:390,height:844}});const r=await p.goto(base+'mini/');assert.equal(r.status(),200);await p.locator('#wfMiniBanner').waitFor({state:'visible',timeout:30000});await p.waitForFunction(()=>document.querySelector('#pageDescription')?.textContent==='請在 LINE 內使用。',null,{timeout:45000});assert.equal(await p.locator('#nav button:visible').count(),0);await snap(p,'05-mini');await p.close();});
+ for(const [env,route] of [['developing','workforce/?mini=1'],['review','workforce-mini/?line_env=review'],['published','workforce-mini/?line_env=published']]){
+  await check('LINE 已登記入口 '+env,async()=>{
+   const page=await browser.newPage({viewport:{width:390,height:844}});
+   const scriptResponses=[];
+   page.on('response',r=>{if(r.url().includes('/Work/mini/app.js'))scriptResponses.push(r.status());});
+   try{
+    const target='https://hub-google.github.io/LINE/'+route+'&liff.state='+encodeURIComponent('?tab=punch');
+    const response=await page.goto(target);assert.equal(response.status(),200);
+    await page.waitForFunction(()=>document.documentElement.dataset.workCompatibility==='live-canonical'&&document.querySelector('#pageDescription')?.textContent==='請在 LINE 內使用。',null,{timeout:45000});
+    assert.equal(await page.evaluate(()=>document.baseURI),'https://hub-google.github.io/Work/mini/');
+    assert.equal(new URL(page.url()).pathname,new URL(target).pathname);
+    assert.equal(new URL(page.url()).searchParams.get('liff.state'),'?tab=punch');
+    assert.equal(await page.locator('#nav button:visible').count(),0);
+    assert.ok(scriptResponses.some(status=>status===200||status===304),'Canonical Work application did not load');
+    await snap(page,'06-line-endpoint-'+env);
+   }finally{await page.close();}
+  });
+ }
 }finally{await writeFile(new URL('result.json',out),JSON.stringify(results,null,2));await browser.close();}
