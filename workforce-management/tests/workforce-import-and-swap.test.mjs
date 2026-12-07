@@ -178,12 +178,12 @@ function staffingFixture({actor='owner',answer}={}){
  const calls=[];
  const a=app.indexOf('let wfStaffingCoverage='),b=app.indexOf('function exportCalendar()',a);
  assert.ok(a>=0&&b>a,'read-only authoritative published coverage must exist');
- const helpers=new Function('app','role','wfWorkspaceScope','dayAdd','query','render','options','panel','tr','esc','taiStamp','table',
+ const helpers=new Function('app','role','wfWorkspaceScope','dayAdd','query','render','options','panel','tr','esc','taiStamp','table','wfAdminMode',
   app.slice(a,b)+';return {wfStaffingDays,wfStaffingWindows,wfPublishedCoverageSlices,wfReadTenantKeyset,wfRunStaffingCoverage,wfStaffingPanel,value:()=>wfStaffingCoverage};')(
   state,()=>actor,()=>state.tenantId+'|'+state.user.id,
   (day,n)=>{const x=new Date(day+'T12:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);},
   async(name,params)=>{const q=new URLSearchParams(params);calls.push([name,q]);return answer?.(name,q)??[];},
-  ()=>{},()=>'',(_title,html)=>html,row=>row.join('|'),String,t=>new Date(t).toISOString(),(_headers,rows)=>rows.join(''));
+  ()=>{},()=>'',(_title,html)=>html,row=>row.join('|'),String,t=>new Date(t).toISOString(),(_headers,rows)=>rows.join(''),false);
  return {helpers,state,calls,tenant,branch,user};
 }
 const staffingRule={weekday:0,starts_local:'22:00',ends_local:'06:00:00',needed:2};

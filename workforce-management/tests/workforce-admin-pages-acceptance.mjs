@@ -8,6 +8,7 @@ const readRpcs=new Set(['wm_list_leave_cancellations','wm_get_availability_polic
 const month='2070-01';
 const leaveVersionDay='2069-11-15';
 const pairedPunchDay='2068-03-03';
+const staffingDay='2067-04-12';
 const reportLeaveDay='2067-05-05',reportLeaveNext='2067-06-05';
 const reportLeaveOld='模擬公益假舊稱',reportLeaveNew='模擬公益假新稱',reportTraining='模擬教育訓練假';
 
@@ -21,7 +22,7 @@ const waitEnabled=(p,selector)=>p.waitForFunction(s=>document.querySelector(s)?.
 
 async function readonlyRoute(context,company,forward){
  const blocked=[];
- const observed={quota:[],month:0,scheduleRule:null,leavePolicy:[],pairedPunches:0};
+ const observed={quota:[],month:0,scheduleRule:null,leavePolicy:[],pairedPunches:0,staffing:null};
  // Do not forward workflow data reads until the authenticated tenant list proves
  // this account is isolated to the named QA enterprise.
  const tenantResult=context.waitForEvent('response',response=>{
@@ -114,6 +115,24 @@ async function readonlyRoute(context,company,forward){
      id:'8fa00000-0000-4000-8000-00000000000'+(index+1),tenant_id:tenant,member_id:member,kind,
      punched_at:pairedPunchDay+'T'+hour+':00:00+08:00'}));
     return route.fulfill({headers:{'access-control-allow-origin':pages},json:rows});
+   }
+   if(observed.staffing&&path==='/rest/v1/wm_staffing_requirements'&&m==='GET'&&u.searchParams.has('branch_id')){
+    const tenant=await verifiedTenant(),q=u.searchParams,state=observed.staffing;
+    assert.equal(q.get('tenant_id'),'eq.'+tenant);
+    assert.equal(q.get('branch_id'),'eq.'+state.branch);
+    const rows=q.has('id')?[]:[{id:'8fc00000-0000-4000-8000-000000000001',tenant_id:tenant,branch_id:state.branch,
+     weekday:new Date(staffingDay+'T12:00:00Z').getUTCDay(),starts_local:'10:00:00',ends_local:'11:00:00',needed:2}];
+    return route.fulfill({headers:{'access-control-allow-origin':pages},json:rows});
+   }
+   if(observed.staffing&&path==='/rest/v1/wm_shifts'&&m==='GET'&&u.searchParams.has('branch_id')){
+    const tenant=await verifiedTenant(),q=u.searchParams,state=observed.staffing;
+    assert.equal(q.get('tenant_id'),'eq.'+tenant);
+    assert.equal(q.get('branch_id'),'eq.'+state.branch);
+    assert.equal(q.get('status'),'eq.published');
+    assert.equal(q.get('ends_at'),'gt.'+staffingDay+'T02:00:00.000Z');
+    assert.equal(q.get('starts_at'),'lt.'+staffingDay+'T03:00:00.000Z');
+    state.shiftReads++;
+    return route.fulfill({headers:{'access-control-allow-origin':pages},json:[]});
    }
    if(path==='/rest/v1/wm_attendance_anomalies'&&['GET','HEAD'].includes(m)){
     blocked.push(m+' '+path+' (not needed for enterprise policy)');
@@ -397,6 +416,26 @@ export async function runAdminFeatureAcceptance({browser,account,company,foreign
    assert.equal(await choices.inputValue(),'custom_report_help');
    assert.equal(await choices.locator('option:checked').innerText(),reportLeaveNew);
    assert.equal(await choices.locator('option[value="custom_report_class"]').innerText(),reportLeaveOld);
+  });
+  await check('企業排班設定：依日期核對最低人力缺口（模擬班表，唯讀）',async()=>{
+   await nav(p,'schedule');
+   assert.equal(await p.locator('#weekPicker').count(),0);
+   const header=p.getByRole('heading',{name:'已發布班表人力覆蓋',exact:true});
+   const panel=p.locator('#appContent .panel').filter({has:header});
+   await panel.locator('#wfStaffingView').selectOption('day');
+   const date=panel.locator('#wfStaffingDate');
+   await date.fill(staffingDay);
+   await date.dispatchEvent('change');
+   const branch=await panel.locator('#wfStaffingBranch').inputValue();
+   assert.match(branch,/^[a-f0-9-]{36}$/i);
+   const state=guard.observed.staffing={branch,shiftReads:0};
+   try{
+    await panel.locator('[data-extra="staffingCoverage"]').click();
+    await panel.getByText('缺 2 人',{exact:true}).waitFor();
+    assert.equal(state.shiftReads,1);
+    assert.deepEqual((await panel.locator('tbody td').allTextContents()).slice(-3),['2','0','缺 2 人']);
+    await shot('21-admin-simulated-staffing-coverage',{target:panel,mask:[panel.locator('#wfStaffingBranch')]});
+   }finally{guard.observed.staffing=null;}
   });
   assert.deepEqual(guard.blocked,[],'Unexpected request blocked by the read-only QA browser');
  }finally{await context.close();}

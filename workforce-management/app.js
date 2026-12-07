@@ -3527,6 +3527,12 @@ function wfOpenBatchPublishDrafts(){
 // HR-SCH-04: review confirmed published staffing separately from planning suggestions.
 let wfStaffingCoverage=null;
 let wfStaffingRequest=null;
+let wfAdminStaffingPeriod=null;
+function wfStaffingPeriod(){
+ if(!wfAdminMode)return {date:app.date,view:app.scheduleView};
+ const scope=wfWorkspaceScope();
+ return wfAdminStaffingPeriod?.scope===scope?wfAdminStaffingPeriod:{scope,date:today(),view:'week'};
+}
 function wfCanReadFullCoverage(){
  return app.mode==='real'&&!!app.token&&app.tab==='schedule'&&['owner','hr'].includes(role());
 }
@@ -3536,7 +3542,8 @@ function wfStaffingBranch(){
   branches.find(b=>b.tenant_id===app.tenantId);
 }
 function wfStaffingContext(){
- return [wfWorkspaceScope(),app.tab,app.scheduleView,app.date,wfStaffingBranch()?.id].join('|');
+ const {view,date}=wfStaffingPeriod();
+ return [wfWorkspaceScope(),app.tab,role(),view,date,wfStaffingBranch()?.id].join('|');
 }
 function wfStaffingDays(date,view){
  if(!/^\d{4}-\d\d-\d\d$/.test(date||'')||!Number.isFinite(Date.parse(date))||+date.slice(0,4)<2000||+date.slice(0,4)>2150)
@@ -3634,7 +3641,7 @@ async function wfReadTenantKeyset(table,filters,tenant,check,description=null,ma
 }
 async function wfRunStaffingCoverage(){
  if(!wfCanReadFullCoverage()||!app.user?.id)throw Error('只有負責人或人資能核對完整分店人力');
- const branch=wfStaffingBranch(),context=wfStaffingContext(),snapshot=app.data,tenant=app.tenantId,user=app.user.id;
+ const branch=wfStaffingBranch(),period=wfStaffingPeriod(),context=wfStaffingContext(),snapshot=app.data,tenant=app.tenantId,user=app.user.id;
  if(!branch)throw Error('請選擇目前企業的分店');
  if(wfStaffingRequest?.context===context)throw Error('正在核對人力，請稍候');
  const request={context,snapshot};
@@ -3650,7 +3657,7 @@ async function wfRunStaffingCoverage(){
  const beginToast=()=>{if(current())render();};
  try{
   beginToast();
-  const days=wfStaffingDays(app.date,app.scheduleView);
+  const days=wfStaffingDays(period.date,period.view);
   await validateRole();
   const rules=await page('wm_staffing_requirements',{select:'id,tenant_id,branch_id,weekday,starts_local,ends_local,needed',
    branch_id:'eq.'+branch.id});
@@ -3684,6 +3691,8 @@ async function wfRunStaffingCoverage(){
   }
   await validateRole();check();
   wfStaffingCoverage={context,snapshot,result};
+ }catch(error){
+  if(!wfAdminMode||current())throw error;
  }finally{
   if(wfStaffingRequest===request){
    wfStaffingRequest=null;
@@ -3693,7 +3702,13 @@ async function wfRunStaffingCoverage(){
 }
 function wfStaffingPanel(){
  if(!wfCanReadFullCoverage())return '';
- const branch=wfStaffingBranch(),key=wfStaffingContext(),busy=wfStaffingRequest?.context===key;
+ const branch=wfStaffingBranch(),period=wfStaffingPeriod(),key=wfStaffingContext(),busy=wfStaffingRequest?.context===key;
+ const validDate=!wfAdminMode||(wfValidWeeklyDate(period.date)&&period.date>='2000-01-01'&&period.date<='2150-12-31');
+ const periodFields=wfAdminMode?'<div class="field"><label for="wfStaffingDate">統計日期（台灣）</label>'+
+  '<input id="wfStaffingDate" type="date" min="2000-01-01" max="2150-12-31" value="'+esc(period.date)+'"></div>'+
+  '<div class="field"><label for="wfStaffingView">統計範圍</label><select id="wfStaffingView">'+
+  [['day','單日'],['week','整週（週一開始）'],['month','整月']].map(([k,label])=>
+   '<option value="'+k+'" '+(period.view===k?'selected':'')+'>'+label+'</option>').join('')+'</select></div>':'';
  const latest=key===wfStaffingCoverage?.context&&app.data===wfStaffingCoverage.snapshot?wfStaffingCoverage.result:null;
  const branchSelector='<div class="field"><label for="wfStaffingBranch">分店</label>'+
   '<select id="wfStaffingBranch">'+options((app.data?.branches||[]).filter(b=>b.tenant_id===app.tenantId),b=>b.name,branch?.id)+'</select></div>';
@@ -3703,8 +3718,8 @@ function wfStaffingPanel(){
  ])));
  return panel('已發布班表人力覆蓋',
   '<p class="muted">依目前日／週／月檢視，計算同時排定人數，扣除已核准請假。草稿不計；這不是實際到班或工時法遵。</p>'+
-  '<div class="toolbar">'+branchSelector+
-  '<button class="btn" data-extra="staffingCoverage" '+(!branch||busy?'disabled':'')+'>'+(busy?'核對中…':'核對已發布人力')+'</button></div>'+
+  '<div class="toolbar">'+branchSelector+periodFields+
+  '<button class="btn" data-extra="staffingCoverage" '+(!branch||busy||!validDate?'disabled':'')+'>'+(busy?'核對中…':'核對已發布人力')+'</button></div>'+
   (latest?(latest.length?table(['最低人力班段','檢視區間（台灣）','最低需求','已排定','缺口'],rows):
    '<p class="muted" role="status">此分店於所選期間沒有已設定的最低人力班段。</p>'):''));
 }
@@ -3880,7 +3895,14 @@ function dateCard(day,view,shifts,weekday,focus){
   (!shifts.length&&!padding?'<small class="muted">無班次</small>':'')+(compact?'</div>':'')+'</div>';
 }
 $('appContent').addEventListener('change',e=>{
- if(e.target.id==='wfStaffingBranch'){app.coverageBranch=e.target.value;render();}
+ const id=e.target.id,value=e.target.value;
+ if(!['wfStaffingBranch','wfStaffingDate','wfStaffingView'].includes(id)||!wfCanReadFullCoverage())return;
+ if(id==='wfStaffingBranch')app.coverageBranch=value;
+ else if(wfAdminMode&&(id==='wfStaffingDate'||['day','week','month'].includes(value))){
+  wfAdminStaffingPeriod={...wfStaffingPeriod(),[id==='wfStaffingDate'?'date':'view']:value};
+ }else return;
+ if(wfAdminMode){wfStaffingCoverage=null;wfStaffingRequest=null;}
+ render();
 });
 const formerCalendar=schedule;
 schedule=function(){
@@ -6269,7 +6291,7 @@ function wfSurfaceTabs(){
  return new Set(Object.keys(TABS));
 }
 const wfAdminPanelTitles={
- schedule:new Set(['班型範本','門市最低人力需求','企業排班休息與工時規則','可排班時段提交截止時間']),
+ schedule:new Set(['班型範本','門市最低人力需求','企業排班休息與工時規則','可排班時段提交截止時間','已發布班表人力覆蓋']),
  requests:new Set(['假別政策與生效版本']),
  anomalies:new Set(['企業異常判定設定']),
  qr:new Set(['門市 QR 打卡設定']),
