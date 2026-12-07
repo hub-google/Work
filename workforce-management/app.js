@@ -105,7 +105,9 @@ function wfUserError(value){
  if(/jwt expired|invalid jwt|refresh token|session_not_found/i.test(message))return '登入已失效，請重新登入。';
  if(/row.level security|permission denied|not authorized|forbidden/i.test(message))return '目前帳號沒有操作權限，請聯絡企業管理者。';
  if(/duplicate key|unique constraint/i.test(message))return '已有相同紀錄，請確認是否已完成操作。';
- if(/weak password|password should be at least/i.test(message))return '密碼強度不足，請設定較長且不易猜測的密碼。';
+ if(/weak password|password should be at least|password is too short/i.test(message)){const length=message.match(/(?:at least|minimum(?: length)?)\s*(\d+)/i);return length?'登入服務要求密碼至少 '+length[1]+' 碼。':'目前登入服務不接受此密碼，請更換密碼。';}
+ if(/email rate limit|over_email_send_rate_limit|over_request_rate_limit|security purposes.*seconds/i.test(message))return '寄信次數過多，請稍後再試。';
+ if(/error sending|email address.*not authorized|smtp|email_address_not_authorized/i.test(message))return '驗證郵件服務暫時無法寄信，請聯絡管理者。';
  if(/[\u4e00-\u9fff]/.test(message)&&!/(?:\b(?:PGRST\d*|PostgREST|Supabase|JWT|RLS|SQLSTATE|stack trace|constraint|exception)\b|wm_[a-z_]+|https?:\/\/|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})/i.test(message))return message;
  return '暫時無法完成操作，請稍後再試。若問題持續，請聯絡管理者。';
 }
@@ -123,7 +125,7 @@ let wfWorkspaceGeneration=0;
 function wfWorkspaceScope(){
  return [app.mode,app.tenantId,app.user?.id??null,wfAuthGeneration,wfWorkspaceGeneration].join('|');
 }
-async function call(url,method='GET',data=null,token=KEY,retry=true){const requestGeneration=wfAuthGeneration;const headers={apikey:KEY};if(token!==KEY)headers.Authorization='Bearer '+token;if(data!==null)headers['Content-Type']='application/json';if(method==='HEAD')headers.Prefer='count=exact';if(method==='POST'||method==='PATCH')headers.Prefer=(method==='POST'&&['/rest/v1/wm_tenants','/rest/v1/wm_members'].includes(url)?'return=minimal':'return=representation');const res=await fetch(API+url,{method,headers,body:data===null?undefined:JSON.stringify(data),cache:'no-store'});const text=await res.text();let j;try{j=text?JSON.parse(text):null;}catch{j={message:text.slice(0,200)};}if(!res.ok&&res.status===401&&retry&&token!==KEY){if(requestGeneration!==wfAuthGeneration)throw Error('登入身分已變更，請重新操作');const renewed=(app.token&&token!==app.token)?app.token:await renewSession();return call(url,method,data,renewed,false);}if(!res.ok)throw Object.assign(Error(j?.message||j?.error_description||j?.error||'連線失敗 ('+res.status+')'),{httpStatus:res.status});
+async function call(url,method='GET',data=null,token=KEY,retry=true){const requestGeneration=wfAuthGeneration;const headers={apikey:KEY};if(token!==KEY)headers.Authorization='Bearer '+token;if(data!==null)headers['Content-Type']='application/json';if(method==='HEAD')headers.Prefer='count=exact';if(method==='POST'||method==='PATCH')headers.Prefer=(method==='POST'&&['/rest/v1/wm_tenants','/rest/v1/wm_members'].includes(url)?'return=minimal':'return=representation');const res=await fetch(API+url,{method,headers,body:data===null?undefined:JSON.stringify(data),cache:'no-store'});const text=await res.text();let j;try{j=text?JSON.parse(text):null;}catch{j={message:text.slice(0,200)};}if(!res.ok&&res.status===401&&retry&&token!==KEY){if(requestGeneration!==wfAuthGeneration)throw Error('登入身分已變更，請重新操作');const renewed=(app.token&&token!==app.token)?app.token:await renewSession();return call(url,method,data,renewed,false);}if(!res.ok)throw Object.assign(Error(j?.message||j?.msg||j?.error_description||j?.error||'連線失敗 ('+res.status+')'),{httpStatus:res.status});
  if(method==='HEAD'){
   const count=/\/(\d+)$/.exec(res.headers.get('content-range')||'');
   if(!count||!Number.isSafeInteger(Number(count[1])))throw Error('無法確認查詢筆數');
@@ -997,7 +999,7 @@ function showEmployee(){openModal('新增員工',modalForm('employee',[
 function showBranch(){openModal('新增分店',modalForm('branch',[{name:'name',label:'分店名稱',html:input('name','text','','maxlength="60"'),wide:true}],'建立分店'));}
 function showAuth(){
  const body='<div class="tabs-secondary"><button type="button" class="active" id="loginTab">登入</button><button type="button" id="registerTab">註冊</button></div>'+
- '<form data-form="auth"><div class="form-grid"><div class="field wide"><label for="wfAuthEmail">電子郵件</label><input id="wfAuthEmail" type="email" name="email" required autocomplete="username"></div><div class="field wide"><label for="wfAuthPassword">密碼</label><input id="wfAuthPassword" type="password" name="password" minlength="8" required autocomplete="current-password"></div></div><div class="field wide"><label><input type="checkbox" name="remember" value="yes"> 這台個人裝置記住登入 7 天（共用裝置勿選）</label></div><div class="modal-actions"><button class="btn primary" type="submit" id="authSubmit">登入</button></div></form>'+
+ '<form data-form="auth"><div class="form-grid"><div class="field wide"><label for="wfAuthEmail">電子郵件</label><input id="wfAuthEmail" type="email" name="email" required autocomplete="username"></div><div class="field wide"><label for="wfAuthPassword">密碼</label><input id="wfAuthPassword" type="password" name="password" required autocomplete="current-password"></div></div><div class="field wide"><label><input type="checkbox" name="remember" value="yes"> 這台個人裝置記住登入 7 天（共用裝置勿選）</label></div><div class="modal-actions"><button class="btn primary" type="submit" id="authSubmit">登入</button></div></form>'+
  '<div class="auth-note">註冊後請依電子郵件通知完成驗證。若要加入既有企業，請向企業管理者索取邀請。</div>';
  openModal('企業帳號登入',body);
  $('loginTab').onclick=()=>authTab(false);$('registerTab').onclick=()=>authTab(true);
@@ -1316,9 +1318,9 @@ $('overlay').addEventListener('submit',async e=>{
  const f=Object.fromEntries(new FormData(form).entries());const submit=form.querySelector('button[type=submit]');submit.disabled=true;
  try{
   if(form.dataset.form==='auth'){
-   const ep=register?'/auth/v1/signup':'/auth/v1/token?grant_type=password';
+   const ep=register?'/auth/v1/signup?redirect_to='+encodeURIComponent(wfAuthReturnUrl()):'/auth/v1/token?grant_type=password';
    const result=await call(ep,'POST',{email:f.email,password:f.password});
-   if(register && !result.access_token){banner('註冊已送出，請先到信箱完成驗證');closeModal();return;}
+   if(register && !(result.access_token||result.session?.access_token)){banner('如為新帳號，請查收驗證信；若已註冊，請直接登入或重設密碼。未收到驗證信可重新寄送。');authTab(false);submit.disabled=false;return;}
    const token=result.access_token||result.session?.access_token,user=result.user||result.session?.user;
    if(!token||!user)throw Error('登入未取得有效工作階段，請確認信箱驗證');
    wfAuthGeneration++;app.token=token;app.user=user;app.mode='real';app.tenantId='';wfWebRoute('workspace');
@@ -5204,10 +5206,23 @@ showAuth=function(){
  const form=$('overlay')?.querySelector('form[data-form="auth"]');
  if(form&&!$('overlay').querySelector('[data-wf-account="forgot"]')){
   form.insertAdjacentHTML('afterend',
-   '<div class="auth-note"><button type="button" class="linklike" data-wf-account="forgot">忘記密碼？使用電子郵件重設</button></div>');
+   '<div class="auth-note"><button type="button" class="linklike" data-wf-account="forgot">忘記密碼？使用電子郵件重設</button>　<button type="button" class="linklike" data-wf-account="resend">重新寄送註冊驗證信</button></div>');
  }
 };
 let wfRecoveryAccessToken=null;
+function wfAuthReturnUrl(){
+ const root=new URL(wfMiniMode||wfAdminMode?'../':'./',location.href);
+ root.searchParams.set('view','login');
+ return root.href;
+}
+function wfResendConfirmationModal(){
+ const email=$('overlay')?.querySelector('form[data-form="auth"] input[name="email"]')?.value||'';
+ openModal('重新寄送註冊驗證信',
+  '<p class="muted">僅尚未完成信箱驗證的帳號會收到驗證信。已驗證的帳號請直接登入，忘記密碼可重設。</p>'+
+  '<form data-form="wf_resend_confirmation"><div class="field"><label for="wfResendEmail">電子郵件</label>'+
+  '<input id="wfResendEmail" name="email" type="email" value="'+esc(email)+'" required autocomplete="email"></div>'+
+  '<div class="modal-actions"><button type="button" class="btn" data-wf-account="back">返回登入</button><button class="btn primary" type="submit">重新寄送</button></div></form>');
+}
 function wfForgotPasswordModal(){
  const email=$('overlay')?.querySelector('form[data-form="auth"] input[name="email"]')?.value||'';
  openModal('忘記密碼', 
@@ -5227,6 +5242,17 @@ function wfNewPasswordModal(){
 }
 async function wfReceiveRecoveryLink(){
  const params=new URLSearchParams(location.hash.slice(1));
+ if(params.get('type')==='signup'){
+  const signupToken=params.get('access_token');
+  history.replaceState(null,'',location.pathname+location.search);
+  if(!signupToken){banner('驗證連結已失效，請重新寄送驗證信。',true);showAuth();return;}
+  try{
+   const response=await fetch(API+'/auth/v1/user',{headers:{apikey:KEY,Authorization:'Bearer '+signupToken},cache:'no-store'});
+   if(!response.ok)throw Error('驗證連結已失效，請重新寄送驗證信。');
+   banner('電子郵件驗證完成，請登入。');showAuth();
+  }catch(err){banner(wfUserError(err),true);showAuth();}
+  return;
+ }
  if(params.get('type')!=='recovery')return;
  const token=params.get('access_token');
  // Remove the token from the address bar before making any network requests.
@@ -5244,19 +5270,23 @@ document.addEventListener('click',e=>{
  if(!button)return;
  e.preventDefault();
  if(button.dataset.wfAccount==='forgot')wfForgotPasswordModal();
+ else if(button.dataset.wfAccount==='resend')wfResendConfirmationModal();
  else if(button.dataset.wfAccount==='back')showAuth();
 });
 $('overlay').addEventListener('submit',async e=>{
  const form=e.target;
- if(!['wf_forgot_password','wf_set_password'].includes(form?.dataset?.form))return;
+ if(!['wf_forgot_password','wf_set_password','wf_resend_confirmation'].includes(form?.dataset?.form))return;
  e.preventDefault();
  e.stopImmediatePropagation();
  const submit=form.querySelector('button[type="submit"]');
  if(submit)submit.disabled=true;
  try{
   const values=Object.fromEntries(new FormData(form).entries());
-  if(form.dataset.form==='wf_forgot_password'){
-   const redirect=new URL(wfMiniMode?'../':'./',wfMiniMode?document.baseURI:location.href).href;
+  if(form.dataset.form==='wf_resend_confirmation'){
+   await call('/auth/v1/resend?redirect_to='+encodeURIComponent(wfAuthReturnUrl()),'POST',{type:'signup',email:String(values.email||'').trim()});
+   showAuth();banner('若帳號尚未驗證，驗證信將寄至指定信箱；已驗證請直接登入。');
+  }else if(form.dataset.form==='wf_forgot_password'){
+   const redirect=wfAuthReturnUrl();
    // This redirect must be allowlisted in Supabase Auth URL Configuration.
    await call('/auth/v1/recover?redirect_to='+encodeURIComponent(redirect),'POST',{email:String(values.email||'').trim()});
    closeModal();
@@ -5276,7 +5306,7 @@ $('overlay').addEventListener('submit',async e=>{
    closeModal();await reload(true);
    banner('密碼已更新，請使用新密碼重新登入');
   }
- }catch(err){banner(err.message||'操作失敗',true);if(submit)submit.disabled=false;}
+ }catch(err){banner(wfUserError(err),true);if(submit)submit.disabled=false;}
 },true);
 void wfReceiveRecoveryLink();
 
