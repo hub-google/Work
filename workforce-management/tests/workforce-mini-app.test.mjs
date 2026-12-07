@@ -91,7 +91,25 @@ test('Optional private-device login survives a new WebView while shared-device l
 });
 
 test('Password recovery goes to the correct Work origin and never enables public MINI demo',()=>{
- assert.ok(client.includes("new URL(wfMiniMode?'../':'./',wfMiniMode?document.baseURI:location.href).href"));
+ const start=client.indexOf('function wfAuthReturnUrl(){');
+ const end=client.indexOf('function wfResendConfirmationModal(){',start);
+ assert.ok(start>=0&&end>start);
+ const callback=new Function('wfMiniMode','wfAdminMode','location',client.slice(start,end)+';return wfAuthReturnUrl();');
+ for(const [url,mini,admin] of [
+  ['https://hub-google.github.io/Work/?view=register',false,false],
+  ['https://hub-google.github.io/Work/employee/?tab=punch',true,false],
+  ['https://hub-google.github.io/Work/mini/',true,false],
+  ['https://hub-google.github.io/Work/admin/',false,true],
+  ['https://work.monsterport.com/mini/',true,false]
+ ]){
+  const expected=url.includes('github.io')?'https://hub-google.github.io/Work/?view=login':'https://work.monsterport.com/?view=login';
+  assert.equal(callback(mini,admin,{href:url}),expected);
+ }
+ assert.ok(client.includes("'/auth/v1/signup?redirect_to='+encodeURIComponent(wfAuthReturnUrl())"));
+ assert.ok(client.includes("'/auth/v1/resend?redirect_to='+encodeURIComponent(wfAuthReturnUrl())"));
+ assert.ok(client.includes('若已註冊，請直接登入或重設密碼'));
+ assert.ok(client.includes('name="password" required autocomplete="current-password"'));
+ assert.ok(!client.includes('name="password" minlength='));
  assert.match(client,/app\.mode=wfMiniMode\?'real':'demo';app\.tenantId=wfMiniMode\?'':DEMO_ID/);
 });
 
