@@ -62,6 +62,7 @@ const wfMiniEnvironmentNames={developing:'開發測試',review:'送審測試',pu
 const wfMiniMenuTabs=new Set(['punch','schedule','requests','approvals','inbox','overview','qr','line','anomalies','reports']);
 let wfMiniClientReady=false;
 const wfPublishedMiniUrl='https://miniapp.line.me/2012649406-KzlLEZT6/';
+const wfOfficialAccountUrl='https://line.me/R/ti/p/%40415aaykm';
 function wfEmployeeEntry(params={}){const u=new URL(wfPublishedMiniUrl);for(const [k,v] of Object.entries(params))u.searchParams.set(k,v);return u.href;}
 function wfMiniOpenRequestedTab(){
  if(!wfMiniMode)return;
@@ -6002,7 +6003,7 @@ render=function(){
  if(!app.data)return;
  if(wfAdminMode&&!tabs.size){
   $('pageActions').innerHTML='';$('pageTitle').textContent='員工請使用 LINE';$('pageDescription').textContent='此後台僅供企業管理者使用。';
-  main.innerHTML=panel('工作怪獸 LINE','<p>打卡、班表、請假及其他日常操作請在 LINE 完成。</p><a class="btn primary" href="'+wfPublishedMiniUrl+'">在 LINE 開啟工作怪獸</a>');return;
+  main.innerHTML=panel('工作怪獸 LINE','<p>打卡、班表、請假及其他日常操作請在 LINE 完成。</p><a class="btn primary" href="'+wfOfficialAccountUrl+'">開啟工作怪獸 LINE 聊天室</a>');return;
  }
  if(wfAdminMode&&app.tab==='overview'){
   $('pageActions').innerHTML='';$('pageDescription').textContent='管理企業制度、組織與報表。';

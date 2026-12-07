@@ -69,3 +69,19 @@ LINE Console 的 Review 和 Published 設定是否立即生效，依認證狀態
 - /Work/mini/：LINE 內日常工作，員工查看班表、打卡、差勤、換班、通知；主管另可排班與審核。LINE 原始瀏覽器網址僅引導回 LINE。
 - 新員工邀請及 QR 打卡連結使用 Published MINI App 永久連結。現有後端、資料與權限不變。
 - LINE Console 的 Published Endpoint 必須仍為 /Work/mini/?line_env=published；實際手機操作、首次登入、邀請及 QR 尚須實機驗收。
+
+## 2026-12-07 LINE 官方 API 實際驗證（本節為最新狀態）
+
+- 工作怪獸專用 OA：`@415aaykm`，Messaging API Channel ID `2012650797`；[加入好友或開啟聊天室](https://line.me/R/ti/p/%40415aaykm)。
+- 官方 API 已回讀確認員工版及主管版各六格的 Published 圖文選單與 PNG 圖片（SHA-256 一致），員工版為預設選單。主管個人選單於已驗證 LINE 身分及有效企業角色後同步。
+- 員工版：`richmenu-14ff2b2a13cc0e5fd472e5d8b0509192`；主管版：`richmenu-914b1cf0e36e262a255be9273c3a3f91`。
+- **LINE Console 尚未完成搬家**：官方 MINI App 公開入口 HTTP 200，但實際 Endpoint 仍是舊 `/LINE/workforce/` 或 `/LINE/workforce-mini/`；Published 舊端點 HTTP 404。不得把 LINE 公開入口回應 200 認成實機操作成功。
+- [LINE Developers Console](https://developers.line.biz/console/) → 工作怪獸 MINI App → Web app settings → Endpoint URL，三個環境應改為：
+
+| 環境 | Endpoint URL |
+|---|---|
+| Developing | https://hub-google.github.io/Work/mini/?line_env=developing |
+| Review | https://hub-google.github.io/Work/mini/?line_env=review |
+| Published | https://hub-google.github.io/Work/mini/?line_env=published |
+
+- 不復原舊 LINE 專案網站、不改 release、不使用其他 OA 憑證。新 Work Pages 真實 Chromium 驗收通過；LINE 手機內首次登入、GPS、請假、主管審核仍須在端點更新後驗收。未聲稱手機實機通過。

@@ -134,3 +134,9 @@ test('Role menus only link to a verified member and do not grant permission',()=
  assert.match(client,/function wfSyncMiniMenu/);
  assert.match(client,/miniRequestedSection==='swap'/);
 });
+
+test('Marketing directs staff to verified official account while invites and QR retain MINI routes',()=>{
+ assert.ok(website.includes('href="https://line.me/R/ti/p/%40415aaykm"'));
+ assert.ok(client.includes("const wfOfficialAccountUrl='https://line.me/R/ti/p/%40415aaykm'"));
+ assert.match(client,/function wfEmployeeEntry\(params=\{\}\)/);
+});
