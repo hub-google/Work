@@ -108,6 +108,14 @@ test('Password recovery goes to the correct Work origin and never enables public
  assert.ok(client.includes("'/auth/v1/signup?redirect_to='+encodeURIComponent(wfAuthReturnUrl())"));
  assert.ok(client.includes("'/auth/v1/resend?redirect_to='+encodeURIComponent(wfAuthReturnUrl())"));
  assert.ok(client.includes('若已註冊，請直接登入或重設密碼'));
+ const messageStart=client.indexOf('function wfSignupMessage(');
+ const messageEnd=client.indexOf('function showAuth(){',messageStart);
+ assert.ok(messageStart>=0&&messageEnd>messageStart);
+ const message=new Function(client.slice(messageStart,messageEnd)+';return wfSignupMessage;')();
+ assert.match(message({identities:[]}),/^此電子郵件已註冊/);
+ assert.match(message({user:{identities:[]}}),/^此電子郵件已註冊/);
+ assert.match(message({identities:[{}]}),/^請查收註冊驗證信/);
+ assert.match(message({}),/^如為新帳號/);
  assert.ok(client.includes('name="password" required autocomplete="current-password"'));
  assert.ok(!client.includes('name="password" minlength='));
  assert.match(client,/app\.mode=wfMiniMode\?'real':'demo';app\.tenantId=wfMiniMode\?'':DEMO_ID/);
