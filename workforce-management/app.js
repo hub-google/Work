@@ -67,8 +67,8 @@ function wfMiniOpenRequestedTab(){
  if(!wfMiniMode)return;
  const target=new URLSearchParams(location.search).get('tab');
  const qr=new URLSearchParams(location.search).get('wqr');
- if(qr&&/^[0-9a-f]{48}$/i.test(qr)){app.qrToken=qr;setTab('qr');}
- else if(target&&wfMiniMenuTabs.has(target))setTab(target);
+ if(qr&&/^[0-9a-f]{48}$/i.test(qr)){app.qrToken=qr;app.miniRequestedTab='qr';}
+ else if(target&&wfMiniMenuTabs.has(target))app.miniRequestedTab=target;
 }
 const TABS={
  overview:['工作總覽','掌握團隊今天的排班、打卡及待審事項。'],
@@ -4165,7 +4165,7 @@ function qrPage(){
    active='<div class="inset" id="wmQrIssued" role="status"><div id="wmQrGraphic"></div>'+
     '<p>門市：'+esc(issued.branchName)+'</p>'+
     '<p>QR 有效至：'+esc(taiStamp(issued.expires_at))+'</p>'+
-    '<p><a href="'+esc(qrUrl(issued.token))+'" target="_blank" rel="noopener">開啟打卡頁面</a></p></div>';
+    '<p><a href="'+esc(qrUrl(issued.token))+'" rel="noopener">開啟打卡頁面</a></p></div>';
   }
   html=panel('主管產生門市 QR',
    '<div class="field"><label>門市</label><select id="wmQrBranch">'+options(branches,x=>x.name,issued?.branchId)+'</select></div>'+
@@ -5928,7 +5928,7 @@ document.addEventListener('click',async event=>{
 function wfSurfaceTabs(){
  const manages=app.mode==='demo'||(app.token&&app.data&&manager());
  if(wfMiniMode){
-  if(!wfMiniClientReady)return new Set();
+  if(!wfMiniClientReady||!app.token||!app.data)return new Set();
   const daily=['overview','schedule','punch','requests','inbox','line','qr','reports','anomalies'];
   if(manages)daily.push('approvals');
   return new Set(daily);
@@ -5972,6 +5972,7 @@ const wfSurfaceRender=render;
 render=function(){
  if(!wfMiniMode&&!wfAdminMode)return wfSurfaceRender();
  const tabs=wfSurfaceTabs();
+ if(wfMiniMode&&tabs.size&&app.miniRequestedTab){const tab=app.miniRequestedTab;app.miniRequestedTab=null;if(tabs.has(tab))app.tab=tab;}
  if(tabs.size&&!tabs.has(app.tab))app.tab='overview';
  if(wfMiniMode&&!wfMiniClientReady){
   $('pageActions').innerHTML='';$('appContent').innerHTML='';$('authBtn').hidden=true;$('tenantPicker').hidden=true;$('refreshBtn').hidden=true;$('demoBanner').hidden=true;
@@ -5981,7 +5982,7 @@ render=function(){
  wfSurfaceRender();
  wfSurfaceMenu();
  const main=$('appContent');
- if(wfMiniMode&&!app.data&&app.token){$('pageActions').innerHTML='';main.innerHTML=panel('尚未加入企業','<p>請向企業管理者索取邀請連結。</p>');return;}
+ if(wfMiniMode&&!app.data&&app.token&&!app.busy){$('pageActions').innerHTML='';main.innerHTML=panel('尚未加入企業','<p>請向企業管理者索取邀請連結。</p>');return;}
  if(!app.data)return;
  if(wfAdminMode&&!tabs.size){
   $('pageActions').innerHTML='';$('pageTitle').textContent='員工請使用 LINE';$('pageDescription').textContent='此後台僅供企業管理者使用。';
@@ -5994,6 +5995,7 @@ render=function(){
  if(wfAdminMode&&wfAdminPanelTitles[app.tab]){
   const keep=[...main.querySelectorAll('.panel')].filter(p=>wfAdminPanelTitles[app.tab].has(p.querySelector('.section-title h2')?.textContent.trim()));
   main.replaceChildren(...keep);$('pageActions').innerHTML='';
+  if(!keep.length)main.innerHTML=panel('企業設定','<p>請登入具備設定權限的企業帳號後使用此功能。</p>');
   main.querySelectorAll('[data-action="copyWeek"]').forEach(b=>b.remove());
   $('pageDescription').textContent=({schedule:'設定班型、人力需求與排班規則。',requests:'設定假別、審核層級及員工假期額度。',anomalies:'設定出勤異常判定與提醒規則。',qr:'設定門市 QR 打卡規則。',line:'查看企業 LINE 通知發送狀況。'})[app.tab];
  }

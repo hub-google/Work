@@ -264,7 +264,7 @@ test('HR-RPT personal attendance report excludes breaks across Taiwan midnight',
 
 test('HR sidebar remains usable with expanded PRD sections on desktop and mobile',()=>{
  const css=readFileSync(new URL('../style.css',import.meta.url),'utf8');
- const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+ const html=readFileSync(new URL('../admin/index.html',import.meta.url),'utf8');
  assert.match(css,/\.sidebar nav\{[^}]*overflow-y:auto/);
  assert.match(css,/\.sidebar \.sidebar-foot\{[^}]*flex:0 0 auto/);
  assert.match(css,/@media \(max-width:760px\)\{[^}]*100dvh/);
@@ -455,7 +455,7 @@ test('Customer-facing copy omits internal platform names and specification IDs',
  assert.match(src,/esc\(wfPunchSourceLabel\(x\.source\)\)/);
  assert.match(src,/admin_demo:'試用版打卡'/);
  assert.match(src,/門市定位打卡設定/);
- for(const file of ['../index.html','../mini/index.html']){
+ for(const file of ['../index.html','../admin/index.html','../mini/index.html']){
   const html=readFileSync(new URL(file,import.meta.url),'utf8');
   assert.ok(!html.includes('正在連線資料庫'));
   assert.ok(!html.includes('系統資訊'));
