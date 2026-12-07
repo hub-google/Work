@@ -206,6 +206,22 @@ export async function runAdminFeatureAcceptance({browser,account,company,foreign
    await shot('12-admin-gps-required-needs-coordinates',{target:form,mask:[form.locator('input[name="branch_id"] + span')]});
    await p.locator('#overlay [data-action="closeModal"]').first().click();
   });
+  await check('跨日班型：休息不能長於班型（未儲存）',async()=>{
+   await nav(p,'schedule');
+   await p.locator('[data-action="newTemplate"]').click();
+   const form=p.locator('#overlay form[data-form="template"]');
+   const pause=form.locator('#break_minutes');
+   await form.locator('[name="name"]').fill('QA 測試班型，不儲存');
+   await form.locator('#starts_local').fill('23:45');
+   await form.locator('#ends_local').fill('00:15');
+   await pause.fill('45');
+   await form.getByRole('button',{name:'儲存班型'}).click();
+   await form.getByText('休息時間須短於班型長度（30 分鐘）。',{exact:true}).waitFor();
+   assert.ok(await pause.evaluate(el=>!el.validity.valid));
+   assert.deepEqual(guard.blocked,[],'An impossible template must not send a save request');
+   await shot('13-admin-template-break-longer-than-shift',{target:form});
+   await p.locator('#overlay [data-action="closeModal"]').first().click();
+  });
   assert.deepEqual(guard.blocked,[],'Unexpected request blocked by the read-only QA browser');
  }finally{await context.close();}
 }

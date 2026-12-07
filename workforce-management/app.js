@@ -1686,6 +1686,8 @@ action=async function(name,data){
  if(name==='assign_branch')wfValidateBranchSupport(data);
  const gpsConfig=name==='branch_gps'?wfBranchGpsConfig(data):null;
  if(gpsConfig?.error)throw Error(gpsConfig.error.message);
+ const templateConfig=name==='template'?wfShiftTemplateConfig(data):null;
+ if(templateConfig?.error)throw Error(templateConfig.error.message);
  if(name==='period_adjustment'){
   const p=wfPeriodState();
   if(p.kind!=='closed'||p.closure.id!==data.closure_id||!Array.isArray(p.adjustments)||
@@ -1730,7 +1732,7 @@ action=async function(name,data){
    const insert=(table,values)=>call('/rest/v1/'+table,'POST',{tenant_id,...values},app.token);
    const patch=(table,id,values)=>call('/rest/v1/'+table+'?tenant_id=eq.'+encodeURIComponent(tenant_id)+'&id=eq.'+encodeURIComponent(id),'PATCH',values,app.token);
    if(name==='department')result=await insert('wm_departments',{branch_id:data.branch_id,name:data.name});
-   else if(name==='template')result=await insert('wm_shift_templates',{name:data.name,starts_local:data.starts_local,ends_local:data.ends_local,break_minutes:Number(data.break_minutes||0)});
+   else if(name==='template')result=await insert('wm_shift_templates',templateConfig.values);
    else if(name==='requirement')result=await insert('wm_staffing_requirements',{branch_id:data.branch_id,weekday:Number(data.weekday),starts_local:data.starts_local,ends_local:data.ends_local,needed:Number(data.needed)});
    else if(name==='assign_department')result=await patch('wm_members',data.member_id,{department_id:data.department_id||null});
    else if(name==='employee_status')result=await patch('wm_members',data.member_id,{status:data.status});
@@ -1832,13 +1834,42 @@ function showAvailability(){
   {name:'note',label:'備註',wide:true,html:'<input id="note" name="note" maxlength="200">'}
  ],'送出時段');
 }
+function wfShiftTemplateConfig(data){
+ const minute=value=>{
+  const m=/^([01][0-9]|2[0-3]):([0-5][0-9])(?::00)?$/.exec(String(value??''));
+  return m?Number(m[1])*60+Number(m[2]):null;
+ };
+ const start=minute(data.starts_local),end=minute(data.ends_local),break_minutes=Number(data.break_minutes||0);
+ const invalid=(field,message)=>({error:{field,message}});
+ if(start===null||end===null)return invalid(start===null?'starts_local':'ends_local','請填寫有效的開始與結束時間。');
+ // The existing template application interprets an end at or before start as the next day.
+ const duration=end+(end<=start?24*60:0)-start;
+ if(!Number.isInteger(break_minutes)||break_minutes<0||break_minutes>240)
+  return invalid('break_minutes','休息時間須為 0 到 240 分鐘的整數。');
+ if(break_minutes>=duration)
+  return invalid('break_minutes','休息時間須短於班型長度（'+duration+' 分鐘）。');
+ return {values:{name:data.name,starts_local:data.starts_local,ends_local:data.ends_local,break_minutes}};
+}
 function showTemplate(){
  showExtraForm('建立班型範本','template',[
   {name:'name',label:'班型名稱',html:input('name','text','','maxlength="80"')},
-  {name:'break_minutes',label:'休息分鐘',html:input('break_minutes','number','60','min="0" max="240"')},
-  {name:'starts_local',label:'開始時間',html:input('starts_local','time','09:00')},
-  {name:'ends_local',label:'結束時間',html:input('ends_local','time','18:00')}
+  {name:'break_minutes',label:'休息分鐘',html:input('break_minutes','number','60','min="0" max="240" step="1" aria-describedby="wfTemplateDurationHint"')},
+  {name:'starts_local',label:'開始時間',html:input('starts_local','time','09:00','required aria-describedby="wfTemplateDurationHint"')},
+  {name:'ends_local',label:'結束時間',html:input('ends_local','time','18:00','required aria-describedby="wfTemplateDurationHint"')+
+   '<p class="muted" id="wfTemplateDurationHint" role="status"></p>'}
  ],'儲存班型');
+ const start=$('starts_local'),end=$('ends_local'),pause=$('break_minutes'),hint=$('wfTemplateDurationHint');
+ const fields=[start,end,pause];
+ const update=()=>{
+  const {error}=wfShiftTemplateConfig({starts_local:start.value,ends_local:end.value,break_minutes:pause.value});
+  for(const field of fields)field.setCustomValidity(error?.field===field.name?error.message:'');
+  hint.textContent=error?.message||'';
+ };
+ for(const field of fields){
+  for(const event of ['input','change'])field.addEventListener(event,update);
+  field.addEventListener('invalid',event=>{update();if(hint.textContent)event.preventDefault();});
+ }
+ update();
 }
 function showRequirement(){
  showExtraForm('設定分店最低人力需求','requirement',[
