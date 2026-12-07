@@ -23,20 +23,30 @@ ACTIONS = [
     ("差勤申請", "請假・加班・補卡", "requests", "document"),
     ("通知紀錄", "申請與異動進度", "inbox", "bell"),
     ("工作總覽", "回到我的工作台", "overview", "grid"),
-    ("審核中心", "主管專用", "approvals", "check"),
+    ("換班申請", "提出換班・代班", "schedule&section=swap", "swap"),
 ]
+MANAGER_ACTIONS = ACTIONS[:1] + [("排班管理", "建立・調整班表", "schedule", "calendar")] + ACTIONS[2:5] + [
+    ("審核中心", "處理待審申請", "approvals", "check"),
+]
+
+def actions_for(role: str):
+    if role == "employee":
+        return ACTIONS
+    if role == "manager":
+        return MANAGER_ACTIONS
+    raise ValueError("Unsupported rich menu role")
 X = (0, 833, 1666, 2500)
 Y = (0, 843, 1686)
 
 
-def menu_body(environment: str) -> dict:
+def menu_body(environment: str, role: str = "employee") -> dict:
     if environment not in MINI:
         raise ValueError("Unsupported OA environment; choose developing or published")
     app_id = MINI[environment]
     return {
         "size": {"width": W, "height": H},
         "selected": True,
-        "name": f"工作怪獸-{environment}-v1",
+        "name": f"工作怪獸-{environment}-{role}-v2",
         "chatBarText": "工作怪獸｜打卡・排班",
         "areas": [
             {
@@ -52,7 +62,7 @@ def menu_body(environment: str) -> dict:
                     "uri": f"https://miniapp.line.me/{app_id}?tab={tab}",
                 },
             }
-            for i, (title, _, tab, _) in enumerate(ACTIONS)
+            for i, (title, _, tab, _) in enumerate(actions_for(role))
         ],
     }
 
@@ -69,7 +79,7 @@ def font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
     raise RuntimeError("Missing Noto Sans CJK font; install fonts-noto-cjk")
 
 
-def generate_image() -> bytes:
+def generate_image(role: str = "employee") -> bytes:
     image = Image.new("RGB", (W, H), "#F2F6F5")
     draw = ImageDraw.Draw(image)
     heading = font(89, True)
@@ -104,11 +114,14 @@ def generate_image() -> bytes:
                 for dy in (-55,17):
                     draw.rounded_rectangle((cx+dx,cy+dy,cx+dx+51,cy+dy+51),
                                            radius=10,outline=green,width=10)
+        elif kind == "swap":
+            stroke([(cx-62,cy-28),(cx+55,cy-28),(cx+27,cy-56)],14)
+            stroke([(cx+62,cy+28),(cx-55,cy+28),(cx-27,cy+56)],14)
         elif kind == "check":
             draw.ellipse((cx-66,cy-66,cx+66,cy+66),outline=green,width=12)
             stroke([(cx-35,cy+4),(cx-6,cy+29),(cx+42,cy-25)],16)
 
-    for i, (title, description, _, shape) in enumerate(ACTIONS):
+    for i, (title, description, _, shape) in enumerate(actions_for(role)):
         c, row = i % 3, i // 3
         x1, x2, y1, y2 = X[c], X[c+1], Y[row], Y[row+1]
         cx, cy = (x1+x2)//2, y1 + 245
@@ -175,7 +188,6 @@ def publish(environment: str, token: str, channel_id: str) -> str:
     info=call("api.line.me","/v2/bot/info","GET",token)
     if not info.get("userId","").startswith("U"):
         raise RuntimeError("LINE OA identity could not be verified")
-    menu=menu_body(environment)
     try:
         old=call("api.line.me","/v2/bot/user/all/richmenu","GET",token)
         prior=old.get("richMenuId")
@@ -184,26 +196,30 @@ def publish(environment: str, token: str, channel_id: str) -> str:
         prior=None
     if prior:
         prior_data=call("api.line.me","/v2/bot/richmenu/"+prior,"GET",token)
-        old_name=prior_data.get("name","")
-        if not old_name.startswith("工作怪獸-"):
+        if not prior_data.get("name","").startswith("工作怪獸-"):
             raise RuntimeError("The OA already has a rich menu not owned by WORKFORCE; refusing overwrite")
-        if old_name==menu["name"]:
-            print("WORKFORCE rich menu already configured for requested MINI App environment.")
-            return prior
-
-    png=generate_image()
-    result=call("api.line.me","/v2/bot/richmenu","POST",token,payload=menu)
-    rich_menu_id=result["richMenuId"]
-    if not rich_menu_id.startswith("richmenu-"):
-        raise RuntimeError("LINE rich-menu creation returned invalid ID")
-    call("api-data.line.me",f"/v2/bot/richmenu/{rich_menu_id}/content",
-         "POST",token,payload=png,mime="image/png")
-    call("api.line.me",f"/v2/bot/user/all/richmenu/{rich_menu_id}","POST",token)
+    current=call("api.line.me","/v2/bot/richmenu/list","GET",token).get("richmenus",[])
+    ids={}
+    for role in ("employee","manager"):
+        menu=menu_body(environment,role)
+        match=next((m for m in current if m.get("name")==menu["name"] and m.get("areas")==menu["areas"]),None)
+        if match:
+            rid=match["richMenuId"]
+        else:
+            rid=call("api.line.me","/v2/bot/richmenu","POST",token,payload=menu)["richMenuId"]
+            if not rid.startswith("richmenu-"):
+                raise RuntimeError("LINE rich-menu creation returned invalid ID")
+            call("api-data.line.me",f"/v2/bot/richmenu/{rid}/content","POST",token,
+                 payload=generate_image(role),mime="image/png")
+        ids[role]=rid
+    if prior!=ids["employee"]:
+        call("api.line.me",f"/v2/bot/user/all/richmenu/{ids['employee']}","POST",token)
     confirmation=call("api.line.me","/v2/bot/user/all/richmenu","GET",token)
-    if confirmation.get("richMenuId")!=rich_menu_id:
-        raise RuntimeError("LINE rich menu was created, but default menu did not match")
-    print(f"WORKFORCE OA rich menu configured and verified: {environment} ({rich_menu_id}).")
-    return rich_menu_id
+    if confirmation.get("richMenuId")!=ids["employee"]:
+        raise RuntimeError("Employee default rich menu did not match")
+    print(f"WORKFORCE OA verified: {info.get('displayName','')} ({info.get('basicId','')}); {environment}")
+    print(f"Employee default: {ids['employee']}; supervisor menu: {ids['manager']}")
+    return ids["employee"]
 
 
 def main():
@@ -212,6 +228,8 @@ def main():
     png=generate_image()
     print(f"WORKFORCE {environment} image validated: {W}x{H}, {len(png)} bytes.")
     assert len(menu["areas"])==6
+    assert len(menu_body(environment,"manager")["areas"])==6
+    generate_image("manager")
     if "--validate" in sys.argv:
         print("Validated 6 distinct MINI App URI targets; no API request made.")
         return

@@ -14,13 +14,22 @@ class WorkforceMenuTests(unittest.TestCase):
         data=module.menu_body("developing")
         self.assertEqual(data["size"],{"width":2500,"height":1686})
         self.assertEqual(len(data["areas"]),6)
-        expected=["punch","schedule","requests","inbox","overview","approvals"]
+        expected=["punch","schedule","requests","inbox","overview","schedule&section=swap"]
         for a,tab in zip(data["areas"],expected):
             self.assertTrue(a["action"]["uri"].startswith(
                 "https://miniapp.line.me/2012649404-nz3TBQdG?tab="))
             self.assertEqual(a["action"]["uri"].split("tab=")[1],tab)
         self.assertEqual(sum(a["bounds"]["width"] for a in data["areas"][:3]),2500)
         self.assertEqual(sum(a["bounds"]["height"] for a in (data["areas"][0],data["areas"][3])),1686)
+
+    def test_role_specific_menus(self):
+        employee=module.menu_body("published","employee")
+        manager=module.menu_body("published","manager")
+        self.assertNotEqual(employee["name"],manager["name"])
+        self.assertNotIn("approvals"," ".join(a["action"]["uri"] for a in employee["areas"]))
+        self.assertIn("tab=approvals",manager["areas"][-1]["action"]["uri"])
+        self.assertIn("section=swap",employee["areas"][-1]["action"]["uri"])
+        self.assertTrue(module.generate_image("manager").startswith(b"\x89PNG"))
 
     def test_published_is_not_interchanged_with_developing(self):
         dev=module.menu_body("developing")

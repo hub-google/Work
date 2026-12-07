@@ -4,7 +4,7 @@
     "height": 1686
   },
   "selected": true,
-  "name": "工作怪獸-published-v1",
+  "name": "工作怪獸-published-employee-v2",
   "chatBarText": "工作怪獸｜打卡・排班",
   "areas": [
     {
@@ -17,7 +17,7 @@
       "action": {
         "type": "uri",
         "label": "上下班打卡",
-        "uri": "https://miniapp.line.me/2012649406-KzlLEZT6/?tab=punch"
+        "uri": "https://miniapp.line.me/2012649406-KzlLEZT6?tab=punch"
       }
     },
     {
@@ -30,7 +30,7 @@
       "action": {
         "type": "uri",
         "label": "我的班表",
-        "uri": "https://miniapp.line.me/2012649406-KzlLEZT6/?tab=schedule"
+        "uri": "https://miniapp.line.me/2012649406-KzlLEZT6?tab=schedule"
       }
     },
     {
@@ -43,7 +43,7 @@
       "action": {
         "type": "uri",
         "label": "差勤申請",
-        "uri": "https://miniapp.line.me/2012649406-KzlLEZT6/?tab=requests"
+        "uri": "https://miniapp.line.me/2012649406-KzlLEZT6?tab=requests"
       }
     },
     {
@@ -56,7 +56,7 @@
       "action": {
         "type": "uri",
         "label": "通知紀錄",
-        "uri": "https://miniapp.line.me/2012649406-KzlLEZT6/?tab=inbox"
+        "uri": "https://miniapp.line.me/2012649406-KzlLEZT6?tab=inbox"
       }
     },
     {
@@ -69,7 +69,7 @@
       "action": {
         "type": "uri",
         "label": "工作總覽",
-        "uri": "https://miniapp.line.me/2012649406-KzlLEZT6/?tab=overview"
+        "uri": "https://miniapp.line.me/2012649406-KzlLEZT6?tab=overview"
       }
     },
     {
@@ -81,8 +81,8 @@
       },
       "action": {
         "type": "uri",
-        "label": "審核中心",
-        "uri": "https://miniapp.line.me/2012649406-KzlLEZT6/?tab=approvals"
+        "label": "換班申請",
+        "uri": "https://miniapp.line.me/2012649406-KzlLEZT6?tab=schedule&section=swap"
       }
     }
   ]
