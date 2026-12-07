@@ -4326,12 +4326,13 @@ function showScheduleRulesForm(){
  if(!(app.mode==='demo'||['owner','hr'].includes(role())))throw Error('只有企業負責人或人資可以修改');
  const r=app.data?.scheduleRules||{},demo=app.mode==='demo';
  const rest=demo?'min="0" max="660"':'min="0" max="1440"';
+ // The existing company rule RPC stores whole minutes, not 30/60-minute buckets.
  const maxShift=demo?selectField('max_shift_minutes',
   [0,480,540,600,660,720,780,840].map(x=>'<option value="'+x+'" '+(Number(r.max_shift_minutes||0)===x?'selected':'')+'>'+x+' 分鐘</option>').join('')):
-  input('max_shift_minutes','number',r.max_shift_minutes??0,'min="0" max="1440" step="30"');
+  input('max_shift_minutes','number',r.max_shift_minutes??0,'min="0" max="1440" step="1"');
  const maxWeek=demo?selectField('max_week_minutes',
   [0,2400,2880,3360].map(x=>'<option value="'+x+'" '+(Number(r.max_week_minutes||0)===x?'selected':'')+'>'+x+' 分鐘</option>').join('')):
-  input('max_week_minutes','number',r.max_week_minutes??0,'min="0" max="10080" step="60"');
+  input('max_week_minutes','number',r.max_week_minutes??0,'min="0" max="10080" step="1"');
  showExtraForm('企業排班規則','schedule_rules',[
   {name:'effective_from',label:'規則生效日',html:input('effective_from','date',r.effective_from||today())},
   {name:'min_rest_minutes',label:'班間最低休息分鐘（0 不限制）',

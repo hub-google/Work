@@ -91,7 +91,7 @@ async function readonlyRoute(context,company,forward){
     assert.ok(cutoff?.startsWith('lte.')&&[dateShift(-1),dateShift(0)].includes(day));
     const previousDay=new Date(Date.parse(day+'T12:00:00Z')-86400000).toISOString().slice(0,10);
     observed.scheduleRule={tenant_id:tenant,effective_from:previousDay,min_rest_minutes:0,
-     max_shift_minutes:540,max_week_minutes:2880};
+     max_shift_minutes:545,max_week_minutes:2881};
     return route.fulfill({headers:{'access-control-allow-origin':pages},json:[observed.scheduleRule]});
    }
    if(path==='/rest/v1/wm_leave_policies'&&m==='GET'&&u.searchParams.has('leave_kind')){
@@ -382,14 +382,32 @@ export async function runAdminFeatureAcceptance({browser,account,company,foreign
    const header=p.getByRole('heading',{name:'企業排班休息與工時規則',exact:true});
    const panel=p.locator('#appContent .panel').filter({has:header});
    await panel.getByText(rule.effective_from,{exact:true}).waitFor();
-   assert.equal(await panel.getByText('540 分鐘',{exact:true}).count(),1);
-   assert.equal(await panel.getByText('2880 分鐘',{exact:true}).count(),1);
+   assert.equal(await panel.getByText('545 分鐘',{exact:true}).count(),1);
+   assert.equal(await panel.getByText('2881 分鐘',{exact:true}).count(),1);
    await shot('17-admin-simulated-active-schedule-rule',{target:panel});
    await panel.locator('[data-extra="showScheduleRules"]').click();
    const ruleForm=p.locator('#overlay form[data-form="schedule_rules"]');
    assert.equal(await ruleForm.locator('#effective_from').inputValue(),rule.effective_from);
-   assert.equal(await ruleForm.locator('#max_shift_minutes').inputValue(),'540');
+   assert.equal(await ruleForm.locator('#max_shift_minutes').inputValue(),'545');
    await ruleForm.getByRole('button',{name:'取消'}).click();
+  });
+  await check('企業排班規則：保留既有整數分鐘上限，能修改其他欄位（模擬資料，未儲存）',async()=>{
+   await p.locator('#appContent [data-extra="showScheduleRules"]').click();
+   const form=p.locator('#overlay form[data-form="schedule_rules"]');
+   const shift=form.locator('#max_shift_minutes'),week=form.locator('#max_week_minutes');
+   await form.locator('#min_rest_minutes').fill('625');
+   assert.equal(await shift.inputValue(),'545');
+   assert.equal(await week.inputValue(),'2881');
+   assert.equal(await form.evaluate(el=>el.checkValidity()),true);
+   await shift.fill('545.5');
+   assert.equal(await shift.evaluate(el=>el.validity.stepMismatch),true);
+   await shift.fill('545');
+   await week.fill('10081');
+   assert.equal(await week.evaluate(el=>el.validity.rangeOverflow),true);
+   await week.fill('2881');
+   await shot('30-admin-simulated-exact-schedule-minutes',{target:form});
+   await form.getByRole('button',{name:'取消'}).click();
+   assert.deepEqual(guard.blocked,[],'Checking or cancelling a rule must not attempt a save');
   });
   await check('企業假別規則：指定日期帶入原設定（模擬資料，未儲存）',async()=>{
    await nav(p,'requests');
