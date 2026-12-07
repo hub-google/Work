@@ -29,7 +29,10 @@ try{
     await page.waitForFunction(()=>document.documentElement.dataset.workCompatibility==='live-canonical'&&document.querySelector('#pageDescription')?.textContent==='請在 LINE 內使用。',null,{timeout:45000});
     assert.equal(await page.evaluate(()=>document.baseURI),'https://hub-google.github.io/Work/mini/');
     assert.equal(new URL(page.url()).pathname,new URL(target).pathname);
-    assert.equal(new URL(page.url()).searchParams.get('liff.state'),'?tab=punch');
+    const finalParams=new URL(page.url()).searchParams;
+    // LIFF consumes liff.state during initialization. Verify either the original
+    // envelope or its restored application parameter; never require the envelope to persist.
+    assert.ok(finalParams.get('liff.state')==='?tab=punch'||finalParams.get('tab')==='punch','LIFF did not preserve or restore the requested tab: '+JSON.stringify([...finalParams.keys()]));
     assert.equal(await page.locator('#nav button:visible').count(),0);
     assert.ok(scriptResponses.some(status=>status===200||status===304),'Canonical Work application did not load');
     await snap(page,'06-line-endpoint-'+env);
