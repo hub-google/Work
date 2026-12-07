@@ -447,3 +447,17 @@ test('HR-ATT-10 / HR-RPT-05 audited CSV export rejects incomplete pages and dupl
  await assert.rejects(failCount('wm_requests','id','tenant_id=eq.test',NaN),/格式錯誤/);
  assert.deepEqual(await good('wm_punches','id','tenant_id=eq.test',0),[]);
 });
+
+test('Customer-facing copy omits internal platform names and specification IDs',()=>{
+ for(const text of ['目前連線狀態','Supabase PostgreSQL','GitHub Pages（靜態網頁）','localStorage 的假資料','HR-LVE-03｜','HR-RPT-05｜','RLS 授權','假別代碼（英文小寫、底線）','異常識別碼','員工識別碼']){
+  assert.ok(!src.includes(text),'Internal wording visible: '+text);
+ }
+ assert.match(src,/esc\(wfPunchSourceLabel\(x\.source\)\)/);
+ assert.match(src,/admin_demo:'試用版打卡'/);
+ assert.match(src,/門市定位打卡設定/);
+ for(const file of ['../index.html','../mini/index.html']){
+  const html=readFileSync(new URL(file,import.meta.url),'utf8');
+  assert.ok(!html.includes('正在連線資料庫'));
+  assert.ok(!html.includes('系統資訊'));
+ }
+});
