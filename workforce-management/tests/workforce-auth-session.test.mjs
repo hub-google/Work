@@ -105,9 +105,11 @@ test('Work frontends remain static and Cloudflare has no Worker entrypoint',()=>
  const build=readFileSync(new URL('../cf-pages-build.mjs',import.meta.url),'utf8');
  const website=readFileSync(new URL('../index.html',import.meta.url),'utf8');
  const mini=readFileSync(new URL('../mini/index.html',import.meta.url),'utf8');
- assert.match(build,/Built static Work site/);
+ assert.match(build,/Built public site, \/admin\/ and \/mini\/ independently/);
  assert.doesNotMatch(build,/wrangler deploy|_worker\.js|functions\//);
- assert.match(website,/app\.js/);
+ const admin=readFileSync(new URL('../admin/index.html',import.meta.url),'utf8');
+ assert.doesNotMatch(website,/app\.js/);
+ assert.match(admin,/app\.js/);
  assert.match(mini,/app\.js/);
  assert.match(code,/\/functions\/v1\/wm-line/); // Supabase backend, not Cloudflare Worker.
 });
