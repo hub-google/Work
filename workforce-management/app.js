@@ -72,7 +72,7 @@ const TABS={
  approvals:['審核中心','主管審核請假、補卡與加班申請，紀錄不可重複核准。'],
  employees:['員工與分店','管理企業員工、部門分店與聘僱型態。'],
  reports:['工時報表','查詢員工出勤與假期額度，匯出 CSV。'],
- settings:['系統資訊','檢視資料庫狀態、測試模式與功能限制。']
+ settings:['系統資訊','查看使用模式及打卡設定。']
 };
 const app={mode:'demo',token:null,user:null,tenantId:DEMO_ID,tenants:[],data:null,tab:'overview',date:today(),focusMember:'',busy:false};
 const $=id=>document.getElementById(id);
@@ -83,7 +83,21 @@ function taiDay(s){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei
 function taiTime(s){return new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(s));}
 function taiStamp(s){return new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(new Date(s));}
 function tzIso(input){if(!input)return '';return new Date(input+':00+08:00').toISOString();}
-function status(v){const names={published:'已發布',draft:'草稿',cancelled:'已取消',withdrawn:'已撤回',pending:'待審核',approved:'已核准',rejected:'已駁回',active:'在職',inactive:'停用'};return '<span class="chip '+esc(v)+'">'+esc(names[v]||v)+'</span>';}
+function wfPunchSourceLabel(v){return ({web:'網頁打卡',liff:'LINE 打卡',qr:'掃描門市 QR 碼',admin_demo:'試用版打卡'})[v]||'來源不明';}
+function wfUserError(value){
+ const message=String(value?.message??value??'').trim();
+ if(/invalid login credentials|invalid_credentials/i.test(message))return '電子郵件或密碼不正確，請重新輸入。';
+ if(/email not confirmed/i.test(message))return '請先完成電子郵件驗證，再重新登入。';
+ if(/user already registered|already been registered/i.test(message))return '此電子郵件已註冊，請直接登入。';
+ if(/failed to fetch|networkerror|network request failed|load failed|timeout/i.test(message))return '連線不穩定，請確認網路後重新操作。若剛才已送出資料，請先確認是否成功。';
+ if(/jwt expired|invalid jwt|refresh token|session_not_found/i.test(message))return '登入已失效，請重新登入。';
+ if(/row.level security|permission denied|not authorized|forbidden/i.test(message))return '目前帳號沒有操作權限，請聯絡企業管理者。';
+ if(/duplicate key|unique constraint/i.test(message))return '已有相同紀錄，請確認是否已完成操作。';
+ if(/weak password|password should be at least/i.test(message))return '密碼強度不足，請設定較長且不易猜測的密碼。';
+ if(/[\u4e00-\u9fff]/.test(message)&&!/(?:\b(?:PGRST\d*|PostgREST|Supabase|JWT|RLS|SQLSTATE|stack trace|constraint|exception)\b|wm_[a-z_]+|https?:\/\/|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})/i.test(message))return message;
+ return '暫時無法完成操作，請稍後再試。若問題持續，請聯絡管理者。';
+}
+function status(v){const names={published:'已發布',draft:'草稿',cancelled:'已取消',withdrawn:'已撤回',pending:'待審核',approved:'已核准',rejected:'已駁回',active:'在職',inactive:'停用'};return '<span class="chip '+esc(v)+'">'+esc(names[v]||'狀態不明')+'</span>';}
 function kind(v){return ({IN:'上班',OUT:'下班',BREAK_START:'休息開始',BREAK_END:'休息結束',leave:'請假',correction:'補卡',overtime:'加班',swap:'換班',annual:'特休',sick:'病假',personal:'事假',other:'其他假'})[v]||v;}
 function person(id){return (app.data?.members||[]).find(x=>x.id===id);}
 function branch(id){return (app.data?.branches||[]).find(x=>x.id===id);}
@@ -91,7 +105,7 @@ function personLabel(id){return esc(person(id)?.display_name||'未知員工');}
 function options(items,labelFn,selected=''){return items.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===selected?'selected':'')+'>'+esc(labelFn(x))+'</option>').join('');}
 function role(){if(app.mode==='demo')return 'owner';return (app.data?.members||[]).find(x=>x.tenant_id===app.tenantId&&x.user_id===app.user?.id)?.role||'employee';}
 function manager(){return app.mode==='demo'||['owner','hr','manager'].includes(role());}
-function banner(m,err=false){$('toast').insertAdjacentHTML('beforeend','<div class="toast '+(err?'error':'')+'">'+esc(m)+'</div>');setTimeout(()=>{const e=$('toast').firstElementChild;if(e)e.remove();},4800);}
+function banner(m,err=false){$('toast').insertAdjacentHTML('beforeend','<div class="toast '+(err?'error':'')+'">'+esc(err?wfUserError(m):m)+'</div>');setTimeout(()=>{const e=$('toast').firstElementChild;if(e)e.remove();},4800);}
 let wfAuthGeneration=0;
 let wfWorkspaceGeneration=0;
 function wfWorkspaceScope(){
@@ -198,7 +212,7 @@ async function reload(silent=false){
   if(obsolete())return restart();
   $('connectionLabel').textContent='資料庫連線異常';
   if(!silent)banner(e.message,true);
-  $('appContent').innerHTML='<div class="error">'+esc(e.message)+'<p><button class="btn" id="retryLoad" data-action="retryLoad">重新載入</button></p></div>';
+  $('appContent').innerHTML='<div class="error">'+esc(wfUserError(e))+'<p><button class="btn" id="retryLoad" data-action="retryLoad">重新載入</button></p></div>';
   app.busy=false;return;
  }
  app.busy=false;
@@ -256,7 +270,7 @@ function overview(){
  const todayPunch=p.filter(x=>taiDay(x.punched_at)===today());
  const pending=req.filter(x=>x.status==='pending');
  heading(requestShortcutButtons());
- const cards='<div class="cards">'+stat('員工總數',m.filter(x=>x.status==='active').length,'目前在職人數')+stat('今日排班',todayShifts.length,'已發布的班次')+stat('今日打卡',todayPunch.length,'伺服器實際紀錄')+stat('待審申請',pending.length,'請假、加班、補卡')+'</div>';
+ const cards='<div class="cards">'+stat('員工總數',m.filter(x=>x.status==='active').length,'目前在職人數')+stat('今日排班',todayShifts.length,'已發布的班次')+stat('今日打卡',todayPunch.length,'今日打卡次數')+stat('待審申請',pending.length,'請假、加班、補卡')+'</div>';
  const shiftRows=todayShifts.sort((a,b)=>a.starts_at.localeCompare(b.starts_at)).map(s=>tr([personLabel(s.member_id),esc(branch(s.branch_id)?.name||''),taiTime(s.starts_at)+'–'+taiTime(s.ends_at),status(s.status)]));
  const act=p.slice(0,6).map(x=>'<li><span><b>'+personLabel(x.member_id)+'</b>　'+esc(kind(x.kind))+'</span><small>'+taiStamp(x.punched_at)+'</small></li>').join('')||'<li class="muted">尚無打卡紀錄</li>';
  const reqRows=pending.slice(0,6).map(x=>tr([personLabel(x.member_id),esc(kind(x.kind)),taiDay(x.starts_at),status(x.status)]));
@@ -343,17 +357,17 @@ function wfSamePunchContext(a,b){
  return !!a&&!!b&&a.scope===b.scope&&a.snapshot===b.snapshot&&a.member===b.member&&a.branch===b.branch;
 }
 function wfReadPunchStateHtml(state){
- if(state?.phase==='loading')return '<p class="muted">正在核對伺服器的最後打卡紀錄…</p>';
+ if(state?.phase==='loading')return '<p class="muted">正在查詢最近一次打卡…</p>';
  if(state?.phase!=='ready')return '<p class="muted">目前無法確認打卡狀態；請連線並重新查詢。</p>';
  const latest=state.event;
- if(!latest)return '<p>伺服器沒有你的原始打卡紀錄。</p>';
+ if(!latest)return '<p>目前沒有你的打卡紀錄。</p>';
  const labels={IN:'上班未結束',OUT:'已打下班卡',BREAK_START:'休息尚未結束',BREAK_END:'休息結束，上班未結束'};
- return '<p><strong>'+esc(labels[latest.kind])+'</strong>（依最近原始打卡）</p>'+
-  '<p>最近一次伺服器認定的打卡時間：<time datetime="'+esc(latest.punched_at)+'">'+esc(taiStamp(latest.punched_at))+'</time></p>'+
+ return '<p><strong>'+esc(labels[latest.kind])+'</strong>（依最近一次打卡）</p>'+
+  '<p>最近一次打卡時間：<time datetime="'+esc(latest.punched_at)+'">'+esc(taiStamp(latest.punched_at))+'</time></p>'+
   (latest.kind==='OUT'?'':'<p class="muted">跨日仍顯示最後一筆，不代表人在場；若前一班漏打，請送補卡。</p>');
 }
 function wfLatestPunchPanel(){
- if(app.mode==='demo')return '<div class="inset"><p class="muted">公開 DEMO，不顯示企業員工的打卡狀態。打卡以伺服器記錄為準。</p></div>';
+ if(app.mode==='demo')return '<div class="inset"><p class="muted">試用版不顯示正式員工的打卡狀態。</p></div>';
  const context=wfOwnPunchContext();
  const state=navigator.onLine!==false&&wfSamePunchContext(context,wfLatestPunchState?.context)?wfLatestPunchState:null;
  return '<div class="inset" id="wfLatestPunchStatus"><strong>我的打卡狀態</strong>'+
@@ -391,14 +405,14 @@ function punch(){
  const own=wfOwnPunchContext(),sel=app.mode==='demo'?getSelected():own?.member;
  const punches=(app.data.punches||[]).filter(x=>x.member_id===sel).slice(0,40);
  heading();
- const history=table(['時間（台灣）','類型','來源'],punches.map(x=>tr([taiStamp(x.punched_at),esc(kind(x.kind)),esc(x.source||'web')])));
+ const history=table(['時間（台灣）','類型','來源'],punches.map(x=>tr([taiStamp(x.punched_at),esc(kind(x.kind)),esc(wfPunchSourceLabel(x.source))])));
  const disabled=app.mode==='real'&&(!own||navigator.onLine===false);
  const buttons=['IN','OUT','BREAK_START','BREAK_END'].map(k=>'<button type="button" data-action="clock" data-kind="'+k+'" class="btn '+(k==='IN'?'primary':'')+'" '+(disabled?'disabled':'')+'>'+esc(kind(k))+'打卡</button>').join('');
- const identity=app.mode==='demo'?'<div class="notice warning">DEMO 可切換虛構員工模擬操作；正式模式不允許替其他員工打卡。</div><div class="field"><label for="punchMember">員工</label><select id="punchMember">'+options(app.data.members,x=>x.display_name,sel)+'</select></div>':
+ const identity=app.mode==='demo'?'<div class="notice warning">試用版可選擇示範員工體驗打卡；正式使用時只能為自己打卡。</div><div class="field"><label for="punchMember">員工</label><select id="punchMember">'+options(app.data.members,x=>x.display_name,sel)+'</select></div>':
   '<p>打卡員工：'+(own?personLabel(own.member):'未確認在職身分')+'；所屬分店：'+esc(own?branch(own.branch)?.name||'未設定':'—')+'</p>'+
-  (navigator.onLine===false?'<p class="notice warning">目前離線，不能打卡。請連線後核對最近的伺服器紀錄。</p>':'');
+  (navigator.onLine===false?'<p class="notice warning">目前沒有網路，請連線後確認最近一次打卡。</p>':'');
  $('appContent').innerHTML='<div class="split">'+panel('快速打卡',identity+
-  '<p class="muted">定位資訊由使用者授權後才會讀取。沒有 GPS 的測試門市仍可打卡。</p><div class="flex">'+buttons+
+  '<p class="muted">需要定位的門市，請先允許瀏覽器取得位置。</p><div class="flex">'+buttons+
   '</div><div id="wfPunchRecovery" role="status">'+wfPunchRecoveryHtml(own)+'</div>'+wfLatestPunchPanel())+panel('最近打卡紀錄',history)+'</div>';
  void wfRefreshLatestPunch();
 }
@@ -486,7 +500,7 @@ async function wfOpenRequestTimeline(id){
    '<p class="muted">關卡通過不等於最終核准。只顯示伺服器有保存、且目前身分可讀取的事件。</p>'+
    (result.rows.length?table(['時間（台灣）','簽核動作'],result.rows.map(r=>tr([esc(taiStamp(r.when)),esc(r.event)]))):
     '<p>查不到可核對的簽核紀錄，不代表沒有進行過審核。</p>');
- }catch(error){if(live())body.textContent=error.message;}
+ }catch(error){if(live())body.textContent=wfUserError(error);}
 }
 const wfHistoryKinds=[['all','全部'],['leave','請假'],['overtime','加班'],['correction','補卡']];
 const wfHistoryPageSize=25;
@@ -713,10 +727,10 @@ function approvals(){
 }
 function employees(){
  heading(manager()?'<button class="btn primary" data-action="newEmployee">＋ 新增員工</button>':'');
- const rows=(app.data.members||[]).map(x=>tr(['<span class="person"><span class="avatar">'+esc(x.display_name[0]||'?')+'</span>'+esc(x.display_name)+'</span>',esc(x.employee_code),esc(branch(x.branch_id)?.name||'—'),esc(({owner:'擁有者',manager:'店長',hr:'人資',employee:'員工'})[x.role]||x.role),esc(x.employment_type==='part_time'?'兼職':'正職'),status(x.status)]));
+ const rows=(app.data.members||[]).map(x=>tr(['<span class="person"><span class="avatar">'+esc(x.display_name[0]||'?')+'</span>'+esc(x.display_name)+'</span>',esc(x.employee_code),esc(branch(x.branch_id)?.name||'—'),esc(({owner:'擁有者',manager:'店長',hr:'人資',employee:'員工'})[x.role]||'角色不明'),esc(x.employment_type==='part_time'?'兼職':'正職'),status(x.status)]));
  $('appContent').innerHTML=panel('企業員工　'+app.data.members.length+' 人',table(['姓名','員工編號','分店','角色','聘僱型態','狀態'],rows))+
  panel('分店據點',table(['分店','定位打卡','範圍'],app.data.branches.map(x=>tr([esc(x.name),x.gps_required?'需要 GPS':'未強制 GPS',esc(x.radius_m)+' 公尺']))),manager()?'<button class="btn small" data-action="newBranch">＋ 新增分店</button>':'')+
- '<div class="notice warning">公開 DEMO 的員工皆為虛構人物。正式企業邀請請使用「組織與權限」；LINE 綁定請使用「LINE 通知」，需配置正式 Channel。</div>';
+ '<div class="notice warning">試用版員工為示範資料。正式企業可在「組織與權限」邀請員工，在「LINE 通知」綁定帳號。</div>';
 }
 let wfWeeklyReport=null,wfWeeklyRequest=null;
 function wfValidWeeklyDate(day){return /^\d{4}-\d{2}-\d{2}$/.test(day)&&Number.isFinite(Date.parse(day))&&dayAdd(day,0)===day;}
@@ -784,17 +798,17 @@ function reports(){
   (loaded?table(['員工','分店','打卡事件','已配對工時','未完成打卡'],rows.map(x=>tr([esc(x.name),esc(x.branch),
    String(x.count),x.minutes===null?'—':(x.minutes/60).toFixed(2)+' 小時',x.incomplete?'有':'—']))):
    '<p class="muted" role="status">'+(busy?'正在讀取所選期間的授權資料…':'尚未取得此期間資料，請查詢。')+'</p>')+
-  '<div class="notice warning">'+(app.mode==='demo'?'示範結果僅含可用的虛構快照。':'')+
+  '<div class="notice warning">'+(app.mode==='demo'?'示範結果僅含可用的試用紀錄。':'')+
   '原始打卡按台灣上班日起算；跨夜以同次上班為準，已配對工時扣除實際休息。不完整日不計入，不得視為零或用於正式薪資。</div>');
 }
 function settings(){
  heading();
- $('appContent').innerHTML=panel('目前連線狀態','<div class="bar-row"><span>模式</span><strong>'+esc(app.mode==='demo'?'公開測試租戶':'正式 Supabase Auth')+'</strong></div><div class="bar-row"><span>企業</span><strong>'+esc(app.data.tenant?.name||'—')+'</strong></div><div class="bar-row"><span>後端</span><strong>Supabase PostgreSQL</strong></div><div class="bar-row"><span>資料更新</span><strong>'+esc(taiStamp(app.data.server_at||new Date()))+'</strong></div><div class="bar-row"><span>前端</span><strong>GitHub Pages（靜態網頁）</strong></div><div class="notice">打卡、申請、核准與班表透過 Supabase API 即時讀寫，並非 localStorage 的假資料。</div>')+
- panel('開發與限制說明','<div class="bar-row"><span>已具備程式</span><strong>企業註冊、組織邀請、排班、打卡、GPS／QR、假勤審核、CSV、站內通知、月結試算</strong></div><div class="bar-row"><span>仍須外部配置與驗收</span><strong>LINE LIFF／實際推播、企業自有 OA、Email 密碼重設回跳</strong></div><div class="bar-row"><span>尚未完整交付</span><strong>法定工時及假勤判定、跨企業排班衝突、進階排班最佳化、訂閱及平台營運</strong></div><p><a href="https://github.com/hub-google/Work/blob/main/workforce-management/PRD.md" target="_blank" rel="noopener noreferrer">查看完整 PRD</a>　·　<a href="https://github.com/hub-google/Work/blob/main/workforce-management/USER_SCENARIOS.md" target="_blank" rel="noopener noreferrer">查看全角色操作情境</a></p>');
+ $('appContent').innerHTML=panel('使用資訊','<div class="bar-row"><span>使用模式</span><strong>'+esc(app.mode==='demo'?'公開試用版':'企業模式')+'</strong></div><div class="bar-row"><span>企業</span><strong>'+esc(app.data.tenant?.name||'—')+'</strong></div><div class="notice">'+(app.mode==='demo'?'試用紀錄由所有訪客共用，請勿輸入真實個人資料。':'如需修改企業資料或員工權限，請前往「組織與權限」。')+'</div>')+
+ panel('使用注意事項','<p>工時與假勤報表供企業管理參考，仍須由企業確認法定工時、假期與薪資計算。</p>');
 }
 function noTenant(){
  heading();
- $('appContent').innerHTML='<div class="panel"><h2>'+(wfMiniMode?'WF｜LINE MINI App 員工入口':'歡迎使用 LINE Workforce')+'</h2><p class="muted">'+(app.token?'目前帳號尚未加入任何企業，你可以建立自己的測試企業。':wfMiniMode?'請先登入 WF 企業帳號；LINE 身分不會自動取得企業權限。':'請登入企業帳號，或使用公開試用版直接體驗。')+'</p><button class="btn primary" data-action="'+(app.token?'createTenant':'login')+'">'+(app.token?'建立企業':'企業登入')+'</button> '+(wfMiniMode?'':'<button class="btn" data-action="demoMode">免費試用</button>')+'</div>';
+ $('appContent').innerHTML='<div class="panel"><h2>'+(wfMiniMode?'工作怪獸 LINE 員工入口':'歡迎使用工作怪獸')+'</h2><p class="muted">'+(app.token?'你尚未加入企業，可以建立自己的企業，或請管理者邀請你加入。':wfMiniMode?'請先登入企業帳號，才能使用員工功能。':'請登入企業帳號，或使用公開試用版直接體驗。')+'</p><button class="btn primary" data-action="'+(app.token?'createTenant':'login')+'">'+(app.token?'建立企業':'企業登入')+'</button> '+(wfMiniMode?'':'<button class="btn" data-action="demoMode">免費試用</button>')+'</div>';
 }
 function render(){
  // A print sheet is valid only for the view that produced it.
@@ -971,7 +985,7 @@ function showBranch(){openModal('新增分店',modalForm('branch',[{name:'name',
 function showAuth(){
  const body='<div class="tabs-secondary"><button type="button" class="active" id="loginTab">登入</button><button type="button" id="registerTab">註冊</button></div>'+
  '<form data-form="auth"><div class="form-grid"><div class="field wide"><label for="wfAuthEmail">電子郵件</label><input id="wfAuthEmail" type="email" name="email" required autocomplete="username"></div><div class="field wide"><label for="wfAuthPassword">密碼</label><input id="wfAuthPassword" type="password" name="password" minlength="8" required autocomplete="current-password"></div></div><div class="field wide"><label><input type="checkbox" name="remember" value="yes"> 這台個人裝置記住登入 7 天（共用裝置勿選）</label></div><div class="modal-actions"><button class="btn primary" type="submit" id="authSubmit">登入</button></div></form>'+
- '<div class="auth-note">正式企業採 Supabase Auth 與資料表 RLS 權限驗證，僅建立帳號不會自動加入他人企業。新帳號可能需要先完成電子郵件驗證。</div>';
+ '<div class="auth-note">註冊後請依電子郵件通知完成驗證。若要加入既有企業，請向企業管理者索取邀請。</div>';
  openModal('企業帳號登入',body);
  $('loginTab').onclick=()=>authTab(false);$('registerTab').onclick=()=>authTab(true);
  authTab(false); // Opening login always resets a previously selected registration mode.
@@ -1355,7 +1369,7 @@ reload(true);
 /* Workforce PRD extension: uses existing modules, original tables, and real Supabase RPCs.
    The publicly accessible controls below only operate the isolated fictional demo tenant. */
 TABS.inbox=['通知收件匣','班表變更及假勤審核通知統一由資料庫事件產生。'];
-TABS.periods=['月度工時與月結','查看實際打卡片段、月結快照與後續調整單。'];
+TABS.periods=['月度工時與月結','查看實際打卡片段、月結紀錄與後續調整單。'];
 document.querySelector('#nav').insertAdjacentHTML('beforeend',
  '<button type="button" data-tab="inbox"><span>✉</span> 通知收件匣</button>'+
  '<button type="button" data-tab="periods"><span>▤</span> 月度工時與月結</button>');
@@ -1428,7 +1442,7 @@ settings=function(){
  ]));
  $('appContent').insertAdjacentHTML('beforeend',
  panel('GPS 定位打卡據點',table(['門市','政策','座標','容許半徑','操作'],rows))+
- '<div class="notice warning">正式 LINE LIFF／Messaging API 仍需自己的 Channel 設定及伺服器憑證；目前沒有用未授權帳號假冒 LINE 發送訊息。</div>');
+ '<div class="notice warning">LINE 通知需完成帳號綁定後才能使用。</div>');
 };
 const wfInboxPageSize=30;
 let wfUnreadInbox=null,wfInboxMark=null;
@@ -1518,7 +1532,7 @@ function showInbox(){
   n.read_at?'':'<button type="button" class="btn small" data-action="readNotice" data-id="'+esc(n.id)+'" '+
    (wfInboxMark?.key===wfInboxScope()?'disabled':'')+'>標記已讀</button>'
  ]));
- const content=page&&!page.rows?'<p role="status" class="notice">'+esc(page.error||'查詢未讀通知中…')+'</p>':
+ const content=page&&!page.rows?'<p role="status" class="notice">'+esc(page.error?wfUserError(page.error):'正在查詢未讀通知…')+'</p>':
   table(['通知','內容','產生時間','狀態','操作'],rows);
  const nav=page?.rows?'<div class="toolbar" aria-label="未讀通知分頁">'+
   (page.cursors.length?'<button type="button" class="btn small" data-extra="inboxPrior">上一頁</button>':'')+
@@ -1627,8 +1641,8 @@ function showPeriods(){
  '<button class="btn" data-action="monthExport" '+(!r||['loading','error','invalid'].includes(period.kind)?'disabled':'')+'>匯出 CSV</button></div>';
  $('appContent').innerHTML=panel('月度工時與假勤彙整',tool+
  '<div class="notice warning">這是以打卡事件配對和班表計算的行政試算；未涵蓋全部法定工時、補休及薪資規則，不可直接用來發放薪資。</div>'+
- (closure?'<p><span class="chip approved">已鎖定</span>　'+esc(taiStamp(closure.closed_at))+'，歷史快照不會被覆寫。</p>':'<p class="muted" role="status">'+esc({open:'目前未月結；請先試算並處理異常。',loading:'正在確認所選月份的月結狀態…',
-  forbidden:'此角色無權查看月結狀態；試算不是月結快照。',invalid:'請選擇有效月份。',error:'無法確認月結狀態；請重試。'}[period.kind])+
+ (closure?'<p><span class="chip approved">已鎖定</span>　'+esc(taiStamp(closure.closed_at))+'，已鎖定紀錄不會被覆寫。</p>':'<p class="muted" role="status">'+esc({open:'目前未月結；請先試算並處理異常。',loading:'正在確認所選月份的月結狀態…',
+  forbidden:'此角色無權查看月結狀態；試算不是月結紀錄。',invalid:'請選擇有效月份。',error:'無法確認月結狀態；請重試。'}[period.kind])+
   '</p>'+(period.kind==='error'?'<button class="btn" data-action="monthReadRetry">重試月結查詢</button>':''))+
  table(['員工','編號','排定時數','觀察工時','核准請假','未完成事件','預估成本'],rows))+
  (closure?panel('月結追溯更正',period.adjustments===null?
@@ -1804,7 +1818,7 @@ function showEmployeeSettings(id){
  const m=person(id);
  if(!m)return;
  showExtraForm('員工設定：'+m.display_name,'assign_department',[
-  {name:'member_id',label:'員工識別碼',html:'<input id="member_id" name="member_id" value="'+esc(m.id)+'" readonly>'},
+  {name:'member_id',label:'員工',html:'<input id="member_id" name="member_id" type="hidden" value="'+esc(m.id)+'"><span>'+esc(m.display_name)+'</span>'},
   {name:'department_id',label:'部門',html:'<select id="department_id" name="department_id"><option value="">不指定</option>'+
     options(app.data.departments||[],d=>d.name,m.department_id)+'</select>'}
  ],'儲存部門');
@@ -1812,7 +1826,7 @@ function showEmployeeSettings(id){
 function showGpsSettings(id){
  const b=branch(id);if(!b)return;
  showExtraForm('定位打卡規則：'+b.name,'branch_gps',[
-  {name:'branch_id',label:'分店',html:'<input id="branch_id" name="branch_id" value="'+esc(b.id)+'" readonly>'},
+  {name:'branch_id',label:'分店',html:'<input id="branch_id" name="branch_id" type="hidden" value="'+esc(b.id)+'"><span>'+esc(b.name)+'</span>'},
   {name:'gps_required',label:'強制定位',html:selectField('gps_required','<option value="false" '+(!b.gps_required?'selected':'')+'>否</option><option value="true" '+(b.gps_required?'selected':'')+'>是</option>')},
   {name:'latitude',label:'緯度',html:'<input id="latitude" name="latitude" type="number" step="any" value="'+esc(b.latitude??'')+'">'},
   {name:'longitude',label:'經度',html:'<input id="longitude" name="longitude" type="number" step="any" value="'+esc(b.longitude??'')+'">'},
@@ -1839,7 +1853,7 @@ function monthCsvExport(){
  const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='LINE-Workforce-'+month+'.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 async function showInvite(memberId){
- if(app.mode==='demo')throw Error('邀請正式員工需使用企業帳號，Demo 不能綁定真人身分');
+ if(app.mode==='demo')throw Error('邀請正式員工需使用企業帳號，試用版不能綁定真人身分');
  if(role()!=='owner')throw Error('只有企業擁有者可以邀請');
  const token=await call('/rest/v1/rpc/wm_create_invite','POST',
   {p_tenant:app.tenantId,p_member:memberId},app.token);
@@ -2128,7 +2142,7 @@ function wfCsvPreviewMarkup(p){
   '<p><strong>整批尚不可匯入；請修正檔案後重新檢查。</strong></p>'+
   show(p.issues,rows=>table(['檔案起始列','原因'],rows.map(r=>tr([r.line,esc(r.reasons.join('；'))]))),'筆錯誤'):'';
  const valid=p.review.length?show(p.review,rows=>table(['檔案起始列','員工編號','姓名','分店','角色／聘僱','狀態'],
-  rows.map(r=>tr([r.line,esc(r.code),esc(r.name),esc(r.branch),esc(r.role+'／'+r.employmentType),
+  rows.map(r=>tr([r.line,esc(r.code),esc(r.name),esc(r.branch),esc((({owner:'企業負責人',hr:'人資',manager:'主管',employee:'員工'})[r.role]||'角色不明')+'／'+(({full_time:'正職',part_time:'兼職',contract:'約聘'})[r.employmentType]||'聘僱型態不明')),
    r.duplicate?'同檔重複，匯入時略過':'格式正確']))),'筆明細'):'';
  return tally+errors+valid;
 }
@@ -2165,7 +2179,7 @@ async function previewCsvImport(){
   if(submit)submit.disabled=!!reviewed.issues.length||!reviewed.rows.length;
   return reviewed;
  }catch(err){
-  if(wfCsvReading===c&&$('csvFile')===c.input&&c.scope===wfWorkspaceScope()&&out)out.textContent=err.message;
+  if(wfCsvReading===c&&$('csvFile')===c.input&&c.scope===wfWorkspaceScope()&&out)out.textContent=wfUserError(err);
   throw err;
  }finally{if(wfCsvReading===c)wfCsvReading=null;}
 }
@@ -2393,7 +2407,7 @@ schedule=function(){
  const busy=wfAutoWork?.key===wfAutoContext(),disabled=busy?' disabled':'';
  const controls=manager()?'<div class="flex"><button class="btn" data-extra="autoPreview"'+disabled+'>產生排班建議</button>'+
  (p?.suggestions?.length?'<button class="btn primary" data-extra="autoCommit"'+disabled+'>確認建立 '+p.suggestions.length+' 個班表草稿</button>':'')+'</div>':'';
- const scopeNote=app.mode==='demo'?'DEMO 使用示範快照，不代表完整排班資料。':
+ const scopeNote=app.mode==='demo'?'試用版使用試用版紀錄，不代表完整排班資料。':
   role()==='manager'?'以台灣週、本人及所轄人員可見資料估算；不代表整間分店人力。':'以目前企業可查閱的台灣週資料估算。';
  const preview=p?table(['員工','分店','開始','結束','建議原因'],
   p.suggestions.map(s=>tr([personLabel(s.member_id),esc(branch(s.branch_id)?.name||''),taiStamp(s.starts_at),taiStamp(s.ends_at),esc(s.reason)]))):
@@ -2546,11 +2560,11 @@ function wfLeaveBalanceContent(form){
  if(!member)return '<p class="muted">目前沒有可查詢的員工。</p>';
  const valid=previous?.data===data&&previous.member===member&&previous.on===on;
  if(valid&&previous.status==='loading')return '<p class="muted">正在查詢假別生效版本與額度…</p>';
- if(valid&&previous.status==='error')return '<p class="muted">'+esc(previous.error)+'</p>';
+ if(valid&&previous.status==='error')return '<p class="muted">'+esc(wfUserError(previous.error))+'</p>';
  let rows=valid&&previous.status==='ready'?previous.rows:null;
  if(!previous&&data?.leaveBalanceOn===on&&Array.isArray(data.leaveBalances?.[member])){
   try{rows=wfValidateLeaveBalances(data.leaveBalances[member],on);}
-  catch(error){return '<p class="muted">'+esc(error.message)+'</p>';}
+  catch(error){return '<p class="muted">'+esc(wfUserError(error))+'</p>';}
  }
  if(!rows)return '<p class="muted">請依所選員工與日期查詢，未顯示上一次的額度。</p>';
  const note='<p class="muted">依 '+esc(on)+' 適用的假別版本與目前紀錄計算；不是當時保存的快照，也不代表法定或核薪結果。</p>';
@@ -2762,7 +2776,7 @@ function renderAttendanceCases(){
  const opened=me.filter(x=>x.status==='open');
  const rows=me.map(x=>tr([
   personLabel(x.member_id),esc(branch(app.mode==='real'?x.shift?.branch_id:person(x.member_id)?.branch_id)?.name||'—'),
-  esc(anomalyTitles[x.kind]||x.kind),taiStamp(x.expected_at),
+  esc(anomalyTitles[x.kind]||'其他出勤異常'),taiStamp(x.expected_at),
   x.observed_at?taiStamp(x.observed_at):'未找到有效打卡',
   x.deviation_minutes?esc(x.deviation_minutes)+' 分鐘':'—',
   x.status==='open'?'<span class="chip pending">待確認</span>':'<span class="chip approved">已結案</span>',
@@ -2777,7 +2791,7 @@ function renderAttendanceCases(){
   (manager()?'<button class="btn" data-extra="scanAttendance">掃描已完成班次</button>':'')+'</div>':'';
  const ready=app.mode!=='real'||Array.isArray(search?.rows);
  const detail=ready?table(['員工','分店','種類','應到時間','觀察時間','偏差','狀態','處理'],rows):
-  '<p role="status" class="notice">'+esc(search?.error||(!search?'請選日期後查詢異常':'正在查詢可存取的異常…'))+'</p>';
+  '<p role="status" class="notice">'+esc(search?.error?wfUserError(search.error):(!search?'請選日期後查詢異常':'正在查詢出勤異常…'))+'</p>';
  const period=app.mode==='real'?'僅限目前可見期間':'僅限目前展示資料';
  $('appContent').innerHTML=(ready?'<div class="cards">'+stat('待處理異常',opened.length,period)+
   stat('已結案',me.filter(x=>x.status==='resolved').length,period)+
@@ -2805,7 +2819,7 @@ function showAnomalyResolve(id){
  const item=wfAttendanceCaseItems().find(x=>x.id===id&&x.status==='open');
  if(app.tab!=='anomalies'||!manager()||!item)throw Error('找不到仍可結案的異常案件');
  wfAttendanceCaseForm={result:wfAttendanceResult(),id};
- showExtraForm('結案：'+(anomalyTitles[item.kind]||item.kind),'attendance_resolve',[
+ showExtraForm('結案：'+(anomalyTitles[item.kind]||'其他出勤異常'),'attendance_resolve',[
   {name:'id',label:'異常識別碼',html:'<input id="id" name="id" value="'+esc(id)+'" readonly>'},
   {name:'note',label:'結案理由／補卡處理結果',wide:true,
    html:'<textarea id="note" name="note" minlength="3" maxlength="500" required></textarea>'}
@@ -2873,7 +2887,7 @@ requests=function(){
  });
  $('appContent').insertAdjacentHTML('beforeend',
   panel('申請證明附件（私人檔案）',
-   '<div class="notice">僅正式企業模式可上傳，PDF／PNG／JPEG，單一檔案最多 5 MB，每份待審申請最多 5 份。附件限本人及有權限的主管查看；原始檔案不會公開到 Demo 或 GitHub。</div>'+
+   '<div class="notice">僅正式企業模式可上傳，PDF／PNG／JPEG，單一檔案最多 5 MB，每份待審申請最多 5 份。附件限本人及有權限的主管查看；附件不會對外公開。</div>'+
    table(['員工','申請項目','狀態','附件數','操作'],rows)));
 };
 function showEvidenceUploader(id){
@@ -3077,7 +3091,7 @@ async function wfOpenShiftAudit(id){
    (rows.length?table(['異動時間（台灣）','項目','原資料','新資料'],
     rows.map(r=>tr([esc(taiStamp(r.when)),esc(r.event),esc(r.old),esc(r.next)]))):
     '<p>這個班次沒有已記錄的改期或換班分配。</p>');
- }catch(error){if(live())body.textContent=error.message;}
+ }catch(error){if(live())body.textContent=wfUserError(error);}
 }
 
 function calendarRows(){
@@ -3106,7 +3120,7 @@ function wfPeriodCalendarCurrent(){
 }
 function wfPeriodCalendarNotice(current){
  const label=manager()?'管理範圍內的班次':'已發布班次';
- if(current?.status==='error')return '<p class="notice warning" role="status">無法核對此期間的'+label+'，未顯示假空班表。</p>'+
+ if(current?.status==='error')return '<p class="notice warning" role="status">無法核對此期間的'+label+'，請重新查詢。</p>'+
   '<button type="button" class="btn" data-action="readPeriodCalendar">重新查詢'+(manager()?'管理':'我的')+'班表</button>';
  return '<p class="muted" role="status">正在核對你所選期間的'+label+'…</p>';
 }
@@ -3498,7 +3512,7 @@ function wfPrintScheduleRows(rows,context){
  const sheet=document.createElement('section');
  sheet.id='wfSchedulePrintSheet';
  const range=days[0]===days.at(-1)?days[0]:days[0]+' ～ '+days.at(-1);
- const scope=context.mode==='demo'?'示範快照（非完整歷史）':'依目前企業與角色權限';
+ const scope=context.mode==='demo'?'試用版紀錄（非完整歷史）':'依目前企業與角色權限';
  const lines=rows.slice(1).map(row=>tr(row.map((value,i)=>
   esc(i!==5?value:value==='draft'?'草稿':value==='published'?'已發布':value))));
  sheet.innerHTML='<h1>排班明細</h1><p>'+esc(range)+'（台灣起班日） · '+scope+' · '+lines.length+' 筆班次</p>'+
@@ -3677,7 +3691,7 @@ schedule=function(){
   '<button class="btn" data-extra="exportScheduleXlsx">匯出 Excel (.xlsx)</button>'+
   '<button class="btn" data-extra="printSchedule">列印</button>'+
   (wfCanBatchPublish()?'<button class="btn" data-extra="batchPublishDrafts" '+(wfBatchDrafts().length?'':'disabled')+'>批次發布草稿</button>':'')+
-  '</div><p class="muted">'+(app.mode==='demo'?'列印與匯出僅使用示範快照，不是完整歷史。':
+  '</div><p class="muted">'+(app.mode==='demo'?'列印與匯出僅使用試用版紀錄，不是完整歷史。':
    '列印與匯出按班次開始的台灣日期取得當前日／週／月；跨夜保留完整時段。員工只匯出本人已發布班次，管理角色依可見權限含草稿。')+'</p>'));
  if(wfCanReadFullCoverage())main.insertAdjacentHTML('beforeend',wfStaffingPanel());
  main.insertAdjacentHTML('beforeend',wfCancelledPanel());
@@ -3881,30 +3895,30 @@ render=function(){
  const activeMiniConfig=cfg.miniEnvironments?.[wfMiniEnvironment];
  const activeLiffId=wfMiniMode?activeMiniConfig?.liffId:cfg.liffId;
  const linkInfo=app.mode==='demo'
-  ?'<div class="notice">公開 Demo 不能綁定 LINE 身分，也不會向真實 LINE 帳號發送訊息。請登入企業帳號後綁定。</div>'
+  ?'<div class="notice">公開試用版 不能綁定 LINE 身分，也不會向真實 LINE 帳號發送訊息。請登入企業帳號後綁定。</div>'
   :!app.token?'<div class="notice">請先登入企業帳號。</div>'
   :'<div class="bar-row"><span>此員工 LINE 身分</span><strong>'+
-     esc(info.error?'無法確認：'+info.error:info.linked?'已驗證綁定':'尚未綁定')+'</strong></div>'+
-   '<div class="bar-row"><span>LIFF 設定</span><strong>'+
-     esc(wfMiniMode?(activeMiniConfig?.configured?'已設定 MINI App Channel（'+(wfMiniEnvironmentNames[wfMiniEnvironment]||'未知環境')+'）':'尚未設定 MINI App Channel'):(cfg.loginConfigured?'已設定登入 Channel':'尚未設定登入 Channel'))+'</strong></div>'+
+     esc(info.error?'無法確認：'+wfUserError(info.error):info.linked?'已驗證綁定':'尚未綁定')+'</strong></div>'+
+   '<div class="bar-row"><span>LINE 綁定服務</span><strong>'+
+     esc(wfMiniMode?(activeMiniConfig?.configured?'服務已開通（'+(wfMiniEnvironmentNames[wfMiniEnvironment]||'未知環境')+'）':'服務尚未開通'):(cfg.loginConfigured?'服務已開通':'服務尚未開通'))+'</strong></div>'+
    '<div class="bar-row"><span>平台訊息發送</span><strong>'+
-     esc(cfg.messagingConfigured?'LINE token 已設定（送達仍須測試）':'尚未設定訊息 token')+'</strong></div>'+
+     esc(cfg.messagingConfigured?'通知服務已開通（不代表已送達）':'通知服務尚未開通')+'</strong></div>'+
    '<div class="flex"><button class="btn primary" data-line="bind" '+(!activeLiffId?'disabled':'')+'>以 LINE 驗證並綁定</button>'+
      (info.linked?'<button class="btn" data-line="unbind">解除我的綁定</button>':'')+
      '<button class="btn" data-line="refresh">重新檢查</button></div>'+
-   '<p class="muted">LINE 綁定僅供已登入且在職的企業員工。MINI App 與一般 LIFF 使用不同 Channel；必須完成對應 Channel 設定後才可驗證員工身分。</p>';
+   '<p class="muted">在職員工登入企業帳號後，即可綁定自己的 LINE。</p>';
  const controls=app.mode==='real'&&['owner','hr'].includes(role())?
-   (delivery?.error?'<div class="notice">LINE 佇列統計無法讀取：'+esc(delivery.error)+'</div>':
+   (delivery?.error?'<div class="notice">暫時無法查詢通知發送紀錄：'+esc(wfUserError(delivery.error))+'</div>':
     delivery?'<div class="bar-row"><span>已綁定 LINE 員工</span><strong>'+esc(delivery.linked)+'</strong></div>'+
-     '<div class="bar-row"><span>待處理（含重試）</span><strong>'+esc(delivery.pending)+'</strong></div>'+
-     '<div class="bar-row"><span>LINE API 已接受</span><strong>'+esc(delivery.sent)+'</strong></div>'+
+     '<div class="bar-row"><span>等待發送</span><strong>'+esc(delivery.pending)+'</strong></div>'+
+     '<div class="bar-row"><span>已交由 LINE 發送</span><strong>'+esc(delivery.sent)+'</strong></div>'+
      '<div class="bar-row"><span>已略過</span><strong>'+esc(delivery.skipped)+'</strong></div>':
      '<div class="notice">正在讀取通知發送統計…</div>')+
    '<button class="btn" data-line="flush">發送待處理 LINE 通知（最多 5 筆）</button>':'';
  $('appContent').innerHTML=
-  panel('我的 LINE 身分與 OA 狀態',linkInfo)+
+  panel('我的 LINE 帳號綁定',linkInfo)+
   panel('LINE 通知中心',
-  '<p class="muted">排班發布、異動、申請核准與打卡異常會產生站內通知。經驗證綁定的正式員工才可進入 LINE 發送佇列。</p>'+
+  '<p class="muted">班表發布、排班異動、申請結果及出勤異常會顯示站內通知。完成 LINE 綁定後，也可接收 LINE 通知。</p>'+
   '<div class="notice">平台 OA 與店家自有 OA 的 Channel 權限各自獨立；目前接通的是平台 OA 模式，尚不代表店家自有 OA 已綁定。</div>'+
   controls+
   '<p class="muted">訊息發送 API 的回傳成功不代表使用者已讀；實際送達與額度依 LINE 平台記錄為準。</p>');
@@ -4131,7 +4145,7 @@ function qrPage(){
  heading();
  if(app.mode!=='real'||!app.token){
   $('appContent').innerHTML=panel('企業員工身分確認',
-   '<div class="notice">請先切換正式企業並登入，才可以使用動態 QR 打卡。公開 Demo 不接受真實 QR 身分打卡。</div>');
+   '<div class="notice">請先切換正式企業並登入，才可以使用動態 QR 打卡。公開試用版 不接受真實 QR 身分打卡。</div>');
   return;
  }
  const conf=app.data?.qrSettings||[];
@@ -4278,11 +4292,11 @@ function reportCell(v){
  const x=String(v??'');return '"'+(/^\s*[=+\-@]/.test(x)?"'"+x:x).replaceAll('"','""')+'"';
 }
 const wfDetailPunchHeaders=['員工編號','員工姓名','職稱','班次開始日','上班時間','下班時間','實際工作分鐘','資料狀態'];
-const wfDetailEventHeaders=['員工編號','員工姓名','職稱','打卡時間（台灣）','資料庫時間（含時區）','事件','來源'];
+const wfDetailEventHeaders=['員工編號','員工姓名','職稱','打卡時間（台灣）','原始紀錄時間（含時區）','事件','來源'];
 const wfDetailEventKinds=new Set(['IN','OUT','BREAK_START','BREAK_END']);
 const wfDetailEventSources=new Map([['web','網頁'],['liff','LINE'],['qr','門市 QR'],['admin_demo','示範']]);
 const wfDetailLeaveHeaders=['員工編號','員工姓名','職稱','假別','核准開始','核准結束','查詢區間重疊分鐘'];
-const wfDetailCompareHeaders=['員工編號','員工姓名','職稱','台灣起始日','已發布班表區間分鐘','原始打卡觀察分鐘','差異分鐘（觀察－排班）','對照結果'];
+const wfDetailCompareHeaders=['員工編號','員工姓名','職稱','台灣起始日','已發布班表區間分鐘','實際打卡分鐘','差異分鐘（打卡－排班）','對照結果'];
 function wfDetailHeaders(mode){
  return mode==='events'?wfDetailEventHeaders:mode==='leave'?wfDetailLeaveHeaders:mode==='compare'?wfDetailCompareHeaders:wfDetailPunchHeaders;
 }
@@ -4707,7 +4721,7 @@ reports=function(){
   '<button class="btn" data-extra="exportAttendanceXlsx" '+(!d?'disabled':'')+'>下載明細 Excel (.xlsx)</button></div>';
  const tableRows=rows.map(r=>tr(wfDetailValues(r,d.mode).map(x=>x==null?'—':esc(x))));
  const countLabel=isRaw?'原始打卡 '+rows.length+' 筆。包含未配對事件；按事件的台灣日期查詢，不套用補卡或推算工時。'+
-  (app.mode==='demo'?' DEMO 只顯示現有示範快照。':''):isLeave?'已核准請假 '+rows.length+' 筆。顯示與查詢期間重疊的時間，不等於扣除假額。':
+  (app.mode==='demo'?' 試用版只顯示現有試用版紀錄。':''):isLeave?'已核准請假 '+rows.length+' 筆。顯示與查詢期間重疊的時間，不等於扣除假額。':
   compare?'已產生 '+rows.length+' 筆排班出勤對照。按台灣起始日歸類（跨夜不切割）；排班區間未扣預排休息，觀察分鐘已扣配對休息。不含請假或補卡更正。缺資料顯示 —（匯出留空），不是 0；不代表法定薪資工時。':
   '範圍內打卡事件 '+(d?.eventCount||0)+' 筆，配對 '+rows.length+' 筆。休息時段從工作分鐘扣除；不代表正式法定薪資工時。';
  $('appContent').insertAdjacentHTML('beforeend',
@@ -4866,7 +4880,7 @@ function wfOrgView(){
  '<div><b>人資管理者</b><span>人員邀請、層級管理、公司範圍內審核</span></div>'+
  '<div><b>主管／組長</b><span>只查看、排班與審核自己所管的下屬；組長可再管理員工</span></div>'+
  '<div><b>一般員工</b><span>本人班表、打卡、請假、加班、補卡與申請進度</span></div>'+
- '<p>角色及上下級關係保存在 Supabase；單純修改網頁無法取得權限。</p></div>';
+ '<p>員工只能使用自己角色所允許的功能。</p></div>';
  $('appContent').innerHTML=orgSummary+stats+'<div class="org-columns">'+
  '<section class="org-surface"><div class="org-section-head"><div><h2>組織架構</h2><p>由上往下設定主管與直屬成員</p></div></div>'+
  '<div class="org-tree">'+wfTree()+'</div></section>'+
@@ -4965,7 +4979,7 @@ render=function(){
  const identity=$('wfIdentity');
  if(identity){
   const me=wfMyMember();
-  identity.textContent=app.mode==='demo'?'公開體驗':app.token?
+  identity.textContent=app.mode==='demo'?'試用版':app.token?
    (me?.display_name||app.user?.email||'已登入')+' · '+(WF_ROLES[role()]||'員工'):'尚未登入';
   identity.title=app.data?.tenant?.name||'';
  }
@@ -5348,7 +5362,7 @@ schedule=function(){
   '<button type="button" class="btn" data-wf-availability="lookup">查詢待審時段</button></div>'+
   '<p class="muted">僅列可存取且尚未處理的時段，跨夜與指定日期重疊也會列入。查詢不會送出審核或撤回。</p>';
  const content=queue?.rows?table(['員工','開始','結束','偏好','原因','操作'],rows):
-  '<p role="status" class="notice">'+esc(queue?.error||(!queue?'請選日期後查詢待審時段':'查詢待審時段中…'))+'</p>';
+  '<p role="status" class="notice">'+esc(queue?.error?wfUserError(queue.error):(!queue?'請選日期後查詢待審時段':'查詢待審時段中…'))+'</p>';
  $('appContent').insertAdjacentHTML('beforeend',policy+panel('待審核的可排班時段',controls+content));
 };
 function wfAvailabilityReviewModal(id,approved){
@@ -5759,11 +5773,11 @@ render=function(){
    '<p>只有正式企業的負責人或人資管理者可以匯出企業營運資料。</p>');
   return;
  }
- const content='<p>按下後會由此裝置直接向 Supabase 讀取企業資料，分頁核對後下載 JSON。'
-  +'不使用 Cloudflare Worker，也不會將備份上傳到第三方儲存空間。</p>'+
+ const content='<p>下載企業營運資料（JSON 格式），供企業自行保存。'
+  +'檔案直接下載至你的裝置。</p>'+
   '<p class="muted">包含員工個資、班表、打卡、請假、簽核、通知、月結等營運紀錄。'
-  +'不包含帳號密碼、Auth 工作階段、邀請密鑰、附件原始檔或整個資料庫的還原能力。'
-  +'執行期間有人修改資料可能造成非同一時間點的結果；這不是完整或具交易一致性的備份。</p>'+
+  +'不包含帳號密碼、登入憑證、邀請密鑰、附件原始檔或整個資料庫的還原能力。'
+  +'執行期間有人修改資料可能造成非同一時間點的結果；這份檔案不能用來完整還原系統。</p>'+
   '<div class="notice warning">檔案包含敏感個資，請儲存在受控、加密的裝置，'
   +'不要透過公開聊天群組或不受信任的雲端硬碟傳送。'
   +'雇主仍須另行確保出勤紀錄至少保存五年及可依法提供。</div>'+
@@ -5771,7 +5785,7 @@ render=function(){
   (app.archiveBusy?' disabled':'')+'>'+
   (app.archiveBusy?'正在整理資料…':'下載本企業營運資料 JSON')+'</button>'+
   '<p class="muted" id="wmArchiveProgress" role="status" aria-live="polite">'+
-  (app.archiveBusy?'正在從資料庫分頁讀取，請勿切換企業。':'僅在按鈕觸發後查詢，不會自動排程。')+'</p>'+
+  (app.archiveBusy?'正在整理企業資料，請勿切換企業。':'按下下載按鈕即可開始。')+'</p>'+
   '<hr><p><strong>驗證已下載的資料檔案</strong></p>'+
   '<p class="muted">只在瀏覽器內檢查檔案格式、企業識別、33 類資料筆數、重複紀錄與資料歸屬；不會上傳。'+
   '這不是完整資料庫還原，也不是防竄改的數位簽章驗證。</p>'+
