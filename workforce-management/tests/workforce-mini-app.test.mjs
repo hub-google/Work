@@ -12,7 +12,7 @@ const miniCss=src('../mini/mini.css');
 const setup=src('../MINI_APP_SETUP.md');
 const workflow=src('../../.github/workflows/line-workforce-pages.yml');
 
-test('Original /workforce/ remains standard website, MINI has separate static entry and style',()=>{
+test('Work /Work/ remains standard website, MINI has separate static entry and style',()=>{
  assert.doesNotThrow(()=>new vm.Script(client));
  assert.match(client,/workforce-mini/);
  assert.match(client,/location\.pathname/);
@@ -25,10 +25,9 @@ test('Original /workforce/ remains standard website, MINI has separate static en
  assert.match(mini,/id="wfMiniOpen"/);
  assert.match(mini,/\.\/mini\.css/);
  assert.ok(miniCss.includes('Not loaded by /workforce/'));
- assert.match(workflow,/workforce-management\/mini\/index\.html/);
- assert.match(workflow,/git -C "\$pubdir" add -- workforce\/ workforce-mini\//);
- assert.match(workflow,/workforce-management\/app\.js workforce-management\/swap-sync\.js workforce-management\/style\.css "\$pubdir\/workforce-mini\/"/);
- assert.match(setup,/\/LINE\/workforce-mini\//);
+ assert.match(workflow,/upload-pages-artifact/);
+ assert.match(workflow,/deploy-pages/);
+ assert.match(setup,/\/Work\/mini\//);
 });
 test('Cloudflare Work /mini/ is recognized as MINI and chooses Published, while GitHub Pages stays Developing',()=>{
  const start=client.indexOf('const wfMiniMode=');
@@ -40,9 +39,9 @@ test('Cloudflare Work /mini/ is recognized as MINI and chooses Published, while 
   ['https://work.monsterport.com/mini/',true,'published'],
   ['https://work.monsterport.com/mini/index.html',true,'published'],
   ['https://work.monsterport.com/mini/?line_env=review',true,'review'],
-  ['https://hub-google.github.io/LINE/workforce/',false,'developing'],
-  ['https://hub-google.github.io/LINE/workforce-mini/',true,'developing'],
-  ['https://hub-google.github.io/LINE/workforce-mini/?line_env=published',true,'published'],
+  ['https://hub-google.github.io/Work/',false,'developing'],
+  ['https://hub-google.github.io/Work/mini/',true,'developing'],
+  ['https://hub-google.github.io/Work/mini/?line_env=published',true,'published'],
  ]){
   const location=new URL(url);
   assert.deepEqual(select(location),{mode,env},url);
@@ -87,7 +86,7 @@ test('Optional private-device login survives a new WebView while shared-device l
 });
 
 test('Password recovery goes to the correct Work origin and never enables public MINI demo',()=>{
- assert.match(client,/location\.pathname\.startsWith\('\/LINE\/workforce-mini'\)\?'\/LINE\/workforce\/'\:'\/'/);
+ assert.ok(client.includes("new URL(wfMiniMode?'../':'./',location.href).href"));
  assert.match(client,/app\.mode=wfMiniMode\?'real':'demo';app\.tenantId=wfMiniMode\?'':DEMO_ID/);
 });
 

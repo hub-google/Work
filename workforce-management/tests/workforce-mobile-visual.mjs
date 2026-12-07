@@ -7,7 +7,7 @@ await mkdir(folder,{recursive:true});
 const browser=await chromium.launch();
 const page=await browser.newPage({viewport:{width:390,height:844}});
 try{
- await page.goto('https://hub-google.github.io/LINE/workforce/',{waitUntil:'domcontentloaded'});
+ await page.goto('https://hub-google.github.io/Work/?view=trial',{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent?.includes('資料已同步'),null,{timeout:30000});
  await page.locator('#menuToggle').click();
  await page.locator('#nav [data-tab="requests"]').click();

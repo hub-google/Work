@@ -2,11 +2,11 @@
 
 > **2026-12-07 MAIN 測試版**：工作怪獸為排班、打卡、差勤與內部報表的獨立產品。`release` 為 Cloudflare 正式版，**不因 main 修改而部署**。本 README 不表示 LINE 實際送達、全項法遵或完整災難復原已驗收。
 
-**[開啟 GitHub Pages 人資測試站](https://hub-google.github.io/LINE/workforce/)**  
-[獨立「工作怪獸」MINI App 網頁](https://hub-google.github.io/LINE/workforce-mini/)｜[三環境 Endpoint 與實機驗收](./MINI_APP_SETUP.md)｜[LINE OA 固定入口與圖文選單](./line-oa/README.md)  
+**[開啟 GitHub Pages 人資測試站](https://hub-google.github.io/Work/)**  
+[獨立「工作怪獸」MINI App 網頁](https://hub-google.github.io/Work/mini/)｜[三環境 Endpoint 與實機驗收](./MINI_APP_SETUP.md)｜[LINE OA 固定入口與圖文選單](./line-oa/README.md)  
 [完整 PRD](./PRD.md)｜[127 項使用情境](./USER_SCENARIOS.md)｜[功能追蹤](./IMPLEMENTATION-STATUS.md)｜[資料庫執行順序](./supabase/MIGRATION-ORDER.md)
 
-這是 `hub-google/LINE/workforce-management/` 的**獨立人資 SaaS 產品**，和 `QueueMonster/` 預約叫號分開。**不要在公開 DEMO 輸入真實員工個資、薪資或健康資訊**；其資料為全體訪客共享的虛構公司案例。
+這是 `hub-google/Work/workforce-management/` 的**獨立人資 SaaS 產品**，和 `QueueMonster/` 預約叫號分開。**不要在公開 DEMO 輸入真實員工個資、薪資或健康資訊**；其資料為全體訪客共享的虛構公司案例。
 
 ## 依角色開始操作
 
@@ -74,7 +74,7 @@ python workforce-management/tests/workforce-isolated-browser.py
 | [tests/workforce-prd.test.mjs](./tests/workforce-prd.test.mjs) | 核心合約、排班計算、CSV 解析與 SQL 安全限制測試 |
 | [tests/workforce-isolated-browser.py](./tests/workforce-isolated-browser.py) | 四角色隔離瀏覽器流程；可保存使用虛構資料的操作實拍 |
 | [supabase/MIGRATION-ORDER.md](./supabase/MIGRATION-ORDER.md) | 現有資料庫 SQL 重建的唯一正確順序 |
-| [GitHub Actions](https://github.com/hub-google/LINE/blob/main/.github/workflows/line-workforce-pages.yml) | 測試、發布 `/LINE/workforce/`，不改其他 LINE 子產品 |
+| [GitHub Actions](https://github.com/hub-google/Work/blob/main/.github/workflows/line-workforce-pages.yml) | 測試、發布 `/Work/`，不改其他 LINE 子產品 |
 
 ## 技術與安全約束
 

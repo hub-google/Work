@@ -790,7 +790,7 @@ function reports(){
 function settings(){
  heading();
  $('appContent').innerHTML=panel('目前連線狀態','<div class="bar-row"><span>模式</span><strong>'+esc(app.mode==='demo'?'公開測試租戶':'正式 Supabase Auth')+'</strong></div><div class="bar-row"><span>企業</span><strong>'+esc(app.data.tenant?.name||'—')+'</strong></div><div class="bar-row"><span>後端</span><strong>Supabase PostgreSQL</strong></div><div class="bar-row"><span>資料更新</span><strong>'+esc(taiStamp(app.data.server_at||new Date()))+'</strong></div><div class="bar-row"><span>前端</span><strong>GitHub Pages（靜態網頁）</strong></div><div class="notice">打卡、申請、核准與班表透過 Supabase API 即時讀寫，並非 localStorage 的假資料。</div>')+
- panel('開發與限制說明','<div class="bar-row"><span>已具備程式</span><strong>企業註冊、組織邀請、排班、打卡、GPS／QR、假勤審核、CSV、站內通知、月結試算</strong></div><div class="bar-row"><span>仍須外部配置與驗收</span><strong>LINE LIFF／實際推播、企業自有 OA、Email 密碼重設回跳</strong></div><div class="bar-row"><span>尚未完整交付</span><strong>法定工時及假勤判定、跨企業排班衝突、進階排班最佳化、訂閱及平台營運</strong></div><p><a href="https://github.com/hub-google/LINE/blob/main/workforce-management/PRD.md" target="_blank" rel="noopener noreferrer">查看完整 PRD</a>　·　<a href="https://github.com/hub-google/LINE/blob/main/workforce-management/USER_SCENARIOS.md" target="_blank" rel="noopener noreferrer">查看全角色操作情境</a></p>');
+ panel('開發與限制說明','<div class="bar-row"><span>已具備程式</span><strong>企業註冊、組織邀請、排班、打卡、GPS／QR、假勤審核、CSV、站內通知、月結試算</strong></div><div class="bar-row"><span>仍須外部配置與驗收</span><strong>LINE LIFF／實際推播、企業自有 OA、Email 密碼重設回跳</strong></div><div class="bar-row"><span>尚未完整交付</span><strong>法定工時及假勤判定、跨企業排班衝突、進階排班最佳化、訂閱及平台營運</strong></div><p><a href="https://github.com/hub-google/Work/blob/main/workforce-management/PRD.md" target="_blank" rel="noopener noreferrer">查看完整 PRD</a>　·　<a href="https://github.com/hub-google/Work/blob/main/workforce-management/USER_SCENARIOS.md" target="_blank" rel="noopener noreferrer">查看全角色操作情境</a></p>');
 }
 function noTenant(){
  heading();
@@ -5062,7 +5062,7 @@ $('overlay').addEventListener('submit',async e=>{
  try{
   const values=Object.fromEntries(new FormData(form).entries());
   if(form.dataset.form==='wf_forgot_password'){
-   const redirect=location.origin+(wfMiniMode?(location.pathname.startsWith('/LINE/workforce-mini')?'/LINE/workforce/':'/'):location.pathname);
+   const redirect=new URL(wfMiniMode?'../':'./',location.href).href;
    // This redirect must be allowlisted in Supabase Auth URL Configuration.
    await call('/auth/v1/recover?redirect_to='+encodeURIComponent(redirect),'POST',{email:String(values.email||'').trim()});
    closeModal();

@@ -7,7 +7,7 @@ import path from 'node:path';
 import {spawn} from 'node:child_process';
 
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-const BASE='https://hub-google.github.io/LINE/';
+const BASE='https://hub-google.github.io/Work/';
 
 function chromePath(){
  return [process.env.CHROME_BIN,
@@ -103,10 +103,10 @@ async function navigate(devtools,url){
 test('Real Chrome Work E2E checks all core tabs, three request forms, login dialog, mobile and MINI', {timeout:110000},async()=>{
  const c=await startBrowser();
  try{
-  await navigate(c,BASE+'workforce/');
+  await navigate(c,BASE);
   await waitFor(c,"document.documentElement.dataset.wmEntry==='home' && !!document.querySelector('#wmPublic a[href=\"./?view=trial\"]')");
   assert.equal(await evaluate(c,"getComputedStyle(document.querySelector('.shell')).display"),'none');
-  await navigate(c,BASE+'workforce/?view=trial&tab=requests');
+  await navigate(c,BASE+'?view=trial&tab=requests');
   await waitFor(c,"!!document.querySelector('#appContent') && !!document.querySelector('[data-tab=\"requests\"]')");
   await waitFor(c,"document.querySelector('#nav [data-tab=\"requests\"]')?.classList.contains('active')");
   await evaluate(c,"document.querySelector('[data-tab=\"requests\"]').click()");
@@ -147,8 +147,8 @@ test('Real Chrome Work E2E checks all core tabs, three request forms, login dial
   assert.equal(await evaluate(c,"!!document.querySelector('[data-tab=\"punch\"]')"),true);
 
   // MINI uses its own HTML entrypoint and the same static business logic.
-  await navigate(c,BASE+'workforce-mini/');
+  await navigate(c,BASE+'mini/');
   await waitFor(c,"!!document.querySelector('#appContent') && document.body.textContent.includes('工作怪獸')",30000);
-  assert.equal(await evaluate(c,"location.pathname.includes('workforce-mini')"),true);
+  assert.equal(await evaluate(c,"location.pathname.includes('/Work/mini/')"),true);
  }finally{await c.close();}
 });

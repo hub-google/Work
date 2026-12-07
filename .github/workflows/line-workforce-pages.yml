@@ -1,0 +1,80 @@
+name: 工作怪獸｜網站部署與真實驗收
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'workforce-management/**'
+      - '.github/workflows/line-workforce-pages.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: work-pages
+  cancel-in-progress: false
+jobs:
+  build:
+    name: 建置與程式驗證
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 檢查程式及產出獨立靜態網站
+        run: |
+          node --check workforce-management/app.js
+          node --check workforce-management/swap-sync.js
+          cd workforce-management
+          node cf-pages-build.mjs
+          test -s dist/index.html
+          test -s dist/mini/index.html
+          printf '%s\n' "$GITHUB_SHA" > dist/build.txt
+          touch dist/.nojekyll
+      - name: 核心程式驗證
+        run: node --test workforce-management/tests/workforce-prd.test.mjs workforce-management/tests/workforce-auth-session.test.mjs workforce-management/tests/workforce-mini-app.test.mjs
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: workforce-management/dist
+  deploy:
+    name: 發布 GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+      - id: deploy
+        uses: actions/deploy-pages@v4
+  verify:
+    name: 新網址與固定測試帳號驗收
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 確認線上版本
+        run: |
+          for i in $(seq 1 30); do
+            actual=$(curl -fsS https://hub-google.github.io/Work/build.txt || true)
+            if [ "$actual" = "$GITHUB_SHA" ]; then exit 0; fi
+            sleep 5
+          done
+          exit 1
+      - name: 真實 Chromium 驗收
+        run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+          node workforce-management/tests/workforce-migration-live.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 工作怪獸-真實驗收
+          path: workforce-management/migration-artifacts/
+          if-no-files-found: warn

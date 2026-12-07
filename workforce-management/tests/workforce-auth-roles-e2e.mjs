@@ -8,7 +8,7 @@ import {chromium} from 'playwright';
 const project='unapiwajmgqqtdkixaab';
 const api='https://'+project+'.supabase.co';
 const manage='https://api.supabase.com/v1/projects/'+project;
-const website='https://hub-google.github.io/LINE/workforce/?view=workspace';
+const website='https://hub-google.github.io/Work/?view=workspace';
 const access=process.env.SUPABASE_ACCESS_TOKEN;
 if(!access)throw Error('Encrypted SUPABASE_ACCESS_TOKEN is required');
 const location=new URL('../auth-e2e-artifacts/',import.meta.url);

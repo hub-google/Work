@@ -12,7 +12,7 @@ import { chromium } from 'playwright';
 const project='unapiwajmgqqtdkixaab';
 const api='https://'+project+'.supabase.co';
 const management='https://api.supabase.com/v1/projects/'+project;
-const website='https://hub-google.github.io/LINE/workforce/?view=workspace';
+const website='https://hub-google.github.io/Work/?view=workspace';
 const token=process.env.SUPABASE_ACCESS_TOKEN;
 if (!token) throw Error('Missing encrypted SUPABASE_ACCESS_TOKEN GitHub Actions secret');
 const out=new URL('../auth-e2e-artifacts/',import.meta.url);

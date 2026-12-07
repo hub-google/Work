@@ -7,7 +7,7 @@ import {chromium} from 'playwright';
 import {ORG_QA_COMPANY,ORG_QA_COMPANY_B,ORG_QA_USERS} from './org-qa-accounts.mjs';
 
 const ref='unapiwajmgqqtdkixaab',api='https://'+ref+'.supabase.co';
-const site='https://hub-google.github.io/LINE/workforce/?view=workspace';
+const site='https://hub-google.github.io/Work/?view=workspace';
 const publishable='sb_publishable_L09XC4Tekm6cZaPTTczm3g_Aap-SOSy';
 const run='ORG-E2E-'+randomBytes(4).toString('hex');
 const folder=new URL('../org-qa-artifacts/',import.meta.url);

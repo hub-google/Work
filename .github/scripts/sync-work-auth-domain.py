@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Add Work custom-domain Auth redirect without disturbing other Supabase apps."""
+"""Add Work GitHub Pages Auth redirect without disturbing other Supabase apps."""
 import json
 import os
 import urllib.request
 
 PROJECT = "unapiwajmgqqtdkixaab"
 URL = "https://api.supabase.com/v1/projects/" + PROJECT + "/config/auth"
-REDIRECT = "https://work.monsterport.com/**"
+REDIRECT = "https://hub-google.github.io/Work/**"
 TOKEN = os.environ.get("SUPABASE_ACCESS_TOKEN", "")
 if not TOKEN:
     raise SystemExit("Missing encrypted Supabase access token")
