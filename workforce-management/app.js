@@ -1742,6 +1742,8 @@ action=async function(name,data){
  const templateConfig=name==='template'?wfShiftTemplateConfig(data):null;
  if(templateConfig?.error)throw Error(templateConfig.error.message);
  if(name==='leave_policy')wfCheckLeavePolicyEditor(data);
+ if(name==='leave_grant'&&!wfLeaveGrantEditors.get($('overlay').querySelector('form[data-form="leave_grant"]'))?.(data))
+  throw Error('請重新確認員工、假別和年度，並輸入本次核定總時數。');
  if(name==='assign_department')wfCheckMemberDepartment(data.member_id,data.department_id);
  if(name==='period_adjustment'){
   const p=wfPeriodState();
@@ -2775,6 +2777,7 @@ function showLeavePolicyForm(){
  retry.addEventListener('click',update);
  void update();
 }
+const wfLeaveGrantEditors=new WeakMap();
 function showLeaveGrantForm(){
  if(!(app.mode==='demo'||['owner','hr'].includes(role())))throw Error('只有企業負責人或人資可以核定額度');
  const policies=currentLeavePolicies();
@@ -2784,8 +2787,27 @@ function showLeaveGrantForm(){
   {name:'member_id',label:'員工',html:memberFilter(getSelected())},
   {name:'leave_kind',label:'假別',html:selectField('leave_kind',select)},
   {name:'year',label:'所屬年度／週年期起始年度',html:input('year','number',today().slice(0,4),'min="2000" max="2150"')},
-  {name:'hours',label:'核定時數',html:input('hours','number','8','min="0" max="4000" step="0.5"')}
+  {name:'hours',label:'本次核定總時數',html:input('hours','number','','min="0" max="4000" step="0.01" aria-describedby="wfGrantHint"')+
+   '<p class="muted" id="wfGrantHint" role="status">輸入新的總時數；儲存會取代這位員工該假別、該年度的核定額度，不是追加。</p>'}
  ],'儲存員工額度');
+ const form=$('hours').form,fields=form.elements,hours=fields.namedItem('hours'),hint=$('wfGrantHint');
+ const scope=wfWorkspaceScope(),actor=role(),snapshot=app.data;
+ const key=()=>JSON.stringify(['member_id','leave_kind','year'].map(k=>fields.namedItem(k).value));
+ let target=key(),entered=null;
+ const syncTarget=()=>{
+  if(key()!==target){
+   target=key();entered=null;hours.value='';
+   hint.textContent='核定對象已變更，請重新輸入總時數。儲存會取代原額度，不是追加。';
+  }
+ };
+ for(const field of ['member_id','leave_kind','year']){
+  fields.namedItem(field).addEventListener('input',syncTarget);
+  fields.namedItem(field).addEventListener('change',syncTarget);
+ }
+ hours.addEventListener('input',()=>{syncTarget();entered={target:key(),value:hours.value};});
+ wfLeaveGrantEditors.set(form,data=>scope===wfWorkspaceScope()&&actor===role()&&app.data===snapshot&&
+  entered?.target===key()&&entered.value===data.hours&&data.hours!==''&&form.checkValidity()&&
+  ['member_id','leave_kind','year'].every(k=>fields.namedItem(k).value===data[k]));
 }
 /* HR-LVE-04: query the authoritative leave ledger for a selected policy day.
  * This is a recalculation from current records, not a stored past-day snapshot. */

@@ -21,6 +21,7 @@ class AdminLeaveFixture(fixture.Fixture):
     def __init__(self):
         super().__init__()
         self.lookups = []
+        self.simulated_grants = []
 
     def _route(self, route):
         url = urlparse(route.request.url)
@@ -32,6 +33,13 @@ class AdminLeaveFixture(fixture.Fixture):
             return route.fulfill(
                 body=asset.read_bytes(), content_type=mimetypes.guess_type(str(asset))[0]
             )
+        if (url.hostname == "unapiwajmgqqtdkixaab.supabase.co"
+                and url.path == "/rest/v1/rpc/wm_grant_leave_hours" and route.request.method == "POST"):
+            args = json.loads(route.request.post_data or "{}")
+            role = route.request.headers.get("authorization", "").removeprefix("Bearer wm-fixture-")
+            assert role in ("owner", "hr") and args["p_tenant"] == fixture.T
+            self.simulated_grants.append(args)
+            return route.fulfill(headers=self.headers, json={"id": fixture.uid(97), "hours": args["p_hours"]})
         if (url.hostname == "unapiwajmgqqtdkixaab.supabase.co"
                 and url.path == "/rest/v1/rpc/wm_leave_balances" and route.request.method == "POST"):
             role = route.request.headers.get("authorization", "").removeprefix("Bearer wm-fixture-")
@@ -67,7 +75,8 @@ def check(browser, role, width):
         page.locator("#authSubmit").click()
         page.wait_for_function("document.querySelector('#connectionLabel')?.textContent.includes('資料已同步')")
         if role == "employee":
-            assert page.locator("#pageTitle").inner_text() == "員工請使用 LINE"
+            assert page.locator("#pageTitle").inner_text() == "員工請使用工作入口"
+            assert page.get_by_role("link", name="開啟員工工作入口").count() == 1
             assert page.locator("#nav [data-tab=requests]").is_hidden()
         else:
             fixture.go(page, "requests")
@@ -75,6 +84,34 @@ def check(browser, role, width):
             assert page.locator('[data-action="newLeaveRequest"]').count() == 0
             assert page.get_by_role("heading", name="申請紀錄").count() == 0
         if role in ("owner", "hr"):
+            page.locator('[data-extra="newLeaveGrant"]').click()
+            grant = page.locator('#overlay form[data-form="leave_grant"]')
+            hours, member, year = (grant.locator(s) for s in ('#hours', '[name="member_id"]', '#year'))
+            assert hours.input_value() == "" and not grant.evaluate("el=>el.checkValidity()")
+            for amount in ("0", "8.25", "4000"):
+                hours.fill(amount)
+                assert hours.evaluate("el=>el.validity.valid")
+            for amount in ("-1", "8.251", "4000.01"):
+                hours.fill(amount)
+                assert not hours.evaluate("el=>el.validity.valid")
+            hours.fill("8.25")
+            year.fill(str(int(year.input_value()) + 1))
+            assert hours.input_value() == "" and not grant.evaluate("el=>el.checkValidity()")
+            hours.fill("60")
+            original = member.input_value()
+            alternate = next(v for v in member.locator("option").evaluate_all("els=>els.map(e=>e.value)") if v != original)
+            member.select_option(alternate)
+            assert hours.input_value() == "" and not grant.evaluate("el=>el.checkValidity()")
+            hours.fill("64")
+            member.select_option(original)
+            assert hours.input_value() == ""
+            assert not f.simulated_grants
+            hours.fill("7.25")
+            expected = {"p_tenant": fixture.T, "p_member": original, "p_year": int(year.input_value()),
+                        "p_kind": grant.locator("#leave_kind").input_value(), "p_hours": 7.25}
+            grant.get_by_role("button", name="儲存員工額度").click()
+            grant.wait_for(state="hidden")
+            assert f.simulated_grants == [expected], "Only the current explicit amount can reach the fake RPC"
             assert page.locator("#balanceMember").count() == 1, "Enterprise leave settings lost the balance lookup"
             member_id = fixture.MEMBERS["peer"]["id"]
             page.locator("#balanceMember").select_option(member_id)
@@ -91,6 +128,7 @@ def check(browser, role, width):
             output.get_by_text("這個日期沒有可顯示的生效假別。").wait_for()
             assert (role, member_id, "2025-02-28") in f.lookups
         else:
+            assert page.locator('[data-extra="newLeaveGrant"]').count() == 0
             assert page.locator("#balanceMember").count() == 0
             assert all(day == fixture.TODAY.isoformat() for _, _, day in f.lookups)
         assert not f.errors and not f.writes, (f.errors, f.writes)

@@ -423,6 +423,22 @@ export async function runAdminFeatureAcceptance({browser,account,company,foreign
    await shot('18-admin-simulated-leave-policy-version',{target:ruleForm,mask:[ruleForm.locator('#leave_kind')]});
    await ruleForm.getByRole('button',{name:'取消'}).click();
   });
+  await check('企業核假：修改年度後不沿用上一筆時數（唯讀，未核定）',async()=>{
+   await nav(p,'requests');
+   await p.locator('[data-extra="newLeaveGrant"]').click();
+   const form=p.locator('#overlay form[data-form="leave_grant"]'),hours=form.locator('#hours'),year=form.locator('#year');
+   assert.equal(await hours.inputValue(),'');
+   assert.equal(await form.evaluate(el=>el.checkValidity()),false);
+   await hours.fill('8.25');
+   assert.equal(await hours.evaluate(el=>el.validity.valid),true);
+   await year.fill(String(Number(await year.inputValue())+1));
+   assert.equal(await hours.inputValue(),'');
+   assert.equal(await form.evaluate(el=>el.checkValidity()),false);
+   assert.match(await form.locator('#wfGrantHint').innerText(),/對象已變更/);
+   await shot('31-admin-leave-grant-target-change',{target:form,mask:[form.locator('[name="member_id"]')]});
+   await form.getByRole('button',{name:'取消'}).click();
+   assert.deepEqual(guard.blocked,[],'Editing a draft must never write the grant');
+  });
   await check('企業出勤明細：休息結束缺卡不計工時（模擬資料，唯讀）',async()=>{
    await nav(p,'reports');
    await p.locator('#detailMode').selectOption('punch');

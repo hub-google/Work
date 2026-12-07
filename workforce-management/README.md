@@ -97,3 +97,9 @@ python -B workforce-management/tests/workforce-owner-import-browser.py
 - `/workforce/`: public product homepage; `?view=trial`: shared fictional trial; `?view=login` / `?view=register`: real account authentication; `?view=workspace`: authenticated workspace.
 - Normal feature acceptance must use the existing confirmed Auth users in the isolated Workforce QA 星河服務股份有限公司（虛構） and Workforce QA 海角工作室（虛構） tenants. Use the role fixtures in `tests/org-qa-accounts.mjs`; verify cross-tenant isolation. Never use the public trial as evidence of authenticated feature acceptance. Public trial smoke tests only verify the trial. Temporary accounts remain appropriate for dedicated signup/onboarding tests.
 - Main is the GitHub Pages test environment. Do not change release or Cloudflare production for main-only work.
+
+### 企業假期額度：避免把同一個數字核給別人（HR-LVE-04）
+
+核定欄輸入的是該員工、假別與年度的**新總時數**，不是追加量。開始時不預填；換員工、假別或年度後必須重新輸入，刻意輸入 0 才代表清零。可輸入 0 至 4000 小時，最多兩位小數。
+
+隔離 Chromium 已驗：負責人（1366px）、HR（390px）切換員工或年度不會沿用草稿；明確輸入 7.25 後，模擬後端只收到一次指定對象的 7.25。主管與員工沒有核定入口。線上驗收僅用固定 QA 企業切換年度，確認空白不可儲存並截圖，不執行實際核定。
