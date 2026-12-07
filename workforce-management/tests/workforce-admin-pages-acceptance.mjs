@@ -437,6 +437,29 @@ export async function runAdminFeatureAcceptance({browser,account,company,foreign
     await shot('21-admin-simulated-staffing-coverage',{target:panel,mask:[panel.locator('#wfStaffingBranch')]});
    }finally{guard.observed.staffing=null;}
   });
+  await check('企業員工部門：兩個管理入口使用相同門市範圍（唯讀，未儲存）',async()=>{
+   await nav(p,'org');
+   const edit=p.locator('#appContent .org-tree [data-org="edit"]').first();
+   const id=await edit.getAttribute('data-id');
+   assert.match(id,/^[a-f0-9-]{36}$/i);
+   await edit.click();
+   let form=p.locator('#overlay form[data-form="wf_org_edit"]');
+   const note='只列這位員工所屬門市的部門，跨店支援不改變所屬部門。';
+   await form.getByText(note,{exact:true}).waitFor();
+   const readOptions=(form,selector)=>form.locator(selector+' option').evaluateAll(rows=>
+    rows.map(el=>[el.value,el.disabled,el.selected]));
+   const orgOptions=await readOptions(form,'#p_department');
+   assert.ok(orgOptions.some(([value,disabled])=>value===''&&!disabled));
+   await form.getByRole('button',{name:'取消'}).click();
+   await nav(p,'employees');
+   await p.locator('[data-action="employeeEdit"][data-id="'+id+'"]').click();
+   form=p.locator('#overlay form[data-form="assign_department"]');
+   await form.getByText(note,{exact:true}).waitFor();
+   assert.deepEqual(await readOptions(form,'#department_id'),orgOptions);
+   const field=form.locator('.field').filter({has:p.locator('#department_id')});
+   await shot('22-admin-department-home-branch',{target:field,mask:[form.locator('#department_id')]});
+   await form.getByRole('button',{name:'取消'}).click();
+  });
   assert.deepEqual(guard.blocked,[],'Unexpected request blocked by the read-only QA browser');
  }finally{await context.close();}
 }
