@@ -47,8 +47,12 @@ async function readonlyRoute(context,company,forward){
     assert.ok(body.p_tenant===tenant&&body.p_year===2070&&body.p_month===1,'Only the selected synthetic month may be simulated');
     const attempt=++observed.month;
     return route.fulfill({status:attempt===1?200:503,headers:{'access-control-allow-origin':pages},
-     json:attempt===1?{tenant_id:tenant,year:2070,month:1,rows:[{employee_code:'SIM-QA',name:'模擬試算',
-      scheduled_minutes:60,observed_minutes:60,leave_minutes:0,incomplete_count:0,hourly_rate:null}]}:
+     json:attempt===1?{tenant_id:tenant,year:2070,month:1,rows:[
+      {employee_code:'SIM-QA',name:'模擬試算',scheduled_minutes:60,observed_minutes:60,leave_minutes:0,incomplete_count:0,
+       hourly_rate:null,estimated_cost:0},
+      {employee_code:'SIM-ZERO',name:'模擬實際零成本',scheduled_minutes:60,observed_minutes:60,leave_minutes:0,incomplete_count:0,
+       hourly_rate:0,estimated_cost:0}
+     ]}:
       {message:'隔離測試：模擬重新試算失敗'}});
    }
    if(m==='POST'&&path.startsWith('/rest/v1/rpc/')&&readRpcs.has(path.split('/').at(-1))){
@@ -161,7 +165,7 @@ export async function runAdminFeatureAcceptance({browser,account,company,foreign
    await p.locator('#overlay [data-action="closeModal"]').first().click();
   });
 
-  await check('企業月度試算：模擬故障撤下舊資料（未連接試算服務）',async()=>{
+  await check('企業月度試算：模擬資料的成本匯出與故障撤回（未連接試算服務）',async()=>{
    await nav(p,'periods');
    await p.locator('#monthPicker').fill(month);
    await p.locator('#monthPicker').dispatchEvent("change");
@@ -169,6 +173,19 @@ export async function runAdminFeatureAcceptance({browser,account,company,foreign
    await click(p,'monthPreview');
    await p.getByText('模擬試算',{exact:true}).waitFor();
    await waitEnabled(p,'[data-action="monthExport"]');
+   assert.equal(await p.getByRole('row').filter({hasText:'SIM-QA'}).getByRole('cell').last().innerText(),'—');
+   assert.equal(await p.getByRole('row').filter({hasText:'SIM-ZERO'}).getByRole('cell').last().innerText(),'NT$ 0');
+   const exporting=p.waitForEvent('download');
+   await click(p,'monthExport');
+   const csv=await exporting;
+   try{
+    assert.equal(csv.suggestedFilename(),'LINE-Workforce-'+month+'.csv');
+    const content=await readFile(await csv.path(),'utf8');
+    assert.match(content,/^\uFEFF/);
+    assert.match(content,/"模擬試算","SIM-QA","60","60","0","0",""/);
+    assert.match(content,/"模擬實際零成本","SIM-ZERO","60","60","0","0","0"/);
+   }finally{await csv.delete();}
+   await shot('16-admin-simulated-month-cost-parity',{target:p.locator('#appContent table').first()});
    assert.equal(await p.locator('[data-action="monthClose"]').isVisible(),true);
    await click(p,'monthPreview');
    await p.getByText('試算失敗。前次試算已撤下，請重試。',{exact:true}).waitFor();

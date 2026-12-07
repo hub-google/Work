@@ -1646,15 +1646,24 @@ function wfSelectedMonthSummary(){
   preview.result:null;
  return {month,closure,period,summary:closure?.snapshot||currentPreview};
 }
+// The SQL summary may carry a zero placeholder when hourly rate is unset.
+// Screen and every monthly CSV must agree on whether a cost can be shown.
+function wfMonthEstimatedCost(row){
+ if(app.mode!=='demo'&&!['owner','hr'].includes(role()))return null;
+ const {hourly_rate:rate,estimated_cost:cost}=row;
+ return Number.isFinite(rate)&&rate>=0&&Number.isFinite(cost)&&cost>=0?cost:null;
+}
 function showPeriods(){
  heading();
  const {month,closure,period,summary:r}=wfSelectedMonthSummary(),previewState=wfMonthPreviewState();
- let rows=(r?.rows||[]).map(x=>tr([
-  esc(x.name),esc(x.employee_code),Number(x.scheduled_minutes/60).toFixed(2),
-  Number(x.observed_minutes/60).toFixed(2),Number(x.leave_minutes/60).toFixed(2),
-  esc(x.incomplete_count),x.hourly_rate==null||!Number.isFinite(x.estimated_cost)?
-   '—':'NT$ '+x.estimated_cost.toLocaleString('zh-TW')
- ]));
+ let rows=(r?.rows||[]).map(x=>{
+  const cost=wfMonthEstimatedCost(x);
+  return tr([
+   esc(x.name),esc(x.employee_code),Number(x.scheduled_minutes/60).toFixed(2),
+   Number(x.observed_minutes/60).toFixed(2),Number(x.leave_minutes/60).toFixed(2),
+   esc(x.incomplete_count),cost===null?'—':'NT$ '+cost.toLocaleString('zh-TW')
+  ]);
+ });
  let adjust=(period.adjustments||[]).map(x=>tr([
   x.staff?esc(x.staff.employee_code):personLabel(x.member_id),String(x.minutes_delta)+' 分',esc(x.reason),taiStamp(x.created_at)]));
  let tool='<div class="toolbar"><div class="field"><label for="monthPicker">選擇月份</label><input id="monthPicker" type="month" class="filter" value="'+esc(month)+'"></div>'+
@@ -1951,7 +1960,7 @@ function monthCsvExport(){
  const {month,period,summary:source}=wfSelectedMonthSummary();
  if(!source||['loading','error','invalid'].includes(period.kind))return banner('請先試算月份並確認月結狀態',true);
  const rows=[['員工','員工編號','排班分鐘','出勤分鐘','請假分鐘','未完成事件','成本預估'],
-  ...(source.rows||[]).map(r=>[r.name,r.employee_code,r.scheduled_minutes,r.observed_minutes,r.leave_minutes,r.incomplete_count,r.estimated_cost])];
+  ...(source.rows||[]).map(r=>[r.name,r.employee_code,r.scheduled_minutes,r.observed_minutes,r.leave_minutes,r.incomplete_count,wfMonthEstimatedCost(r)])];
  const cell=v=>{let text=String(v??'');if(/^[\s]*[=+@\-]/.test(text))text="'"+text;return '"'+text.replaceAll('"','""')+'"';};
  const blob=new Blob(['\uFEFF'+rows.map(r=>r.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
  const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='LINE-Workforce-'+month+'.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);

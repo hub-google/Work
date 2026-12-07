@@ -179,15 +179,30 @@ test('monthly report distinguishes an actual zero estimated cost from missing or
  const existing=report('A','Cost zero');
  const source=existing.rows[0];
  existing.rows=[
-  {...source,estimated_cost:0},
+  {...source,hourly_rate:0,estimated_cost:0},
+  {...source,name:'Hourly rate unset',hourly_rate:null,estimated_cost:0},
   {...source,name:'Cost not available',estimated_cost:null},
   {...source,name:'Cost not finite',estimated_cost:'bad'}
  ];
  f.app.data.closures=[{...selection,closed_at:'2026-12-04',snapshot:existing}];
  await f.settled();
  assert.match(f.page.innerHTML,/Cost zero\|A\|0\.00\|0\.00\|0\.00\|0\|NT\$ 0/);
+ assert.match(f.page.innerHTML,/Hourly rate unset\|A\|0\.00\|0\.00\|0\.00\|0\|—/);
  assert.match(f.page.innerHTML,/Cost not available\|A\|0\.00\|0\.00\|0\.00\|0\|—/);
  assert.match(f.page.innerHTML,/Cost not finite\|A\|0\.00\|0\.00\|0\.00\|0\|—/);
+ f.env.monthCsvExport();
+ assert.match(f.downloads[0],/"Cost zero","A","0","0","0","0","0"/);
+ for(const name of ['Hourly rate unset','Cost not available','Cost not finite'])
+  assert.ok(f.downloads[0].includes('"'+name+'","A","0","0","0","0",""'),name);
+});
+
+test('a managerial preview never renders or downloads a cost from an older numeric response',async()=>{
+ const f=fixture({assignedRole:'manager'});
+ await f.run();
+ assert.match(f.page.innerHTML,/Person A\|A\|0\.00\|0\.00\|0\.00\|0\|—/);
+ assert.doesNotMatch(f.page.innerHTML,/NT\$|1200/);
+ f.env.monthCsvExport();
+ assert.match(f.downloads[0],/Person A","A","0","0","0","0",""$/);
 });
 
 test('only Owner/HR may say open after exact year/month and membership recheck',async()=>{
