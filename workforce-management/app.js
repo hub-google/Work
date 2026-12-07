@@ -748,13 +748,24 @@ function employees(){
  panel('分店據點',table(['分店','定位打卡','範圍'],app.data.branches.map(x=>tr([esc(x.name),x.gps_required?'需要 GPS':'未強制 GPS',esc(x.radius_m)+' 公尺']))),manager()?'<button class="btn small" data-action="newBranch">＋ 新增分店</button>':'')+
  '<div class="notice warning">試用版員工為示範資料。正式企業可在「組織與權限」邀請員工，在「LINE 通知」綁定帳號。</div>';
 }
-let wfWeeklyReport=null,wfWeeklyRequest=null;
+let wfWeeklyReport=null,wfWeeklyRequest=null,wfWeeklyDownload=null;
 function wfValidWeeklyDate(day){return /^\d{4}-\d{2}-\d{2}$/.test(day)&&Number.isFinite(Date.parse(day))&&dayAdd(day,0)===day;}
 function wfWeeklyKey(){
  return [wfWorkspaceScope(),app.weeklyReportDate,role()].join('|');
 }
 function wfCurrentWeeklyReport(){
  return app.tab==='reports'&&wfWeeklyReport?.data===app.data&&wfWeeklyReport.key===wfWeeklyKey()?wfWeeklyReport:null;
+}
+async function wfVerifyWeeklyMember({tenant,user,expectedRole,check}){
+  check();
+  if(!user||!tenant||!app.token)throw Error('無法驗證查詢身分');
+  const m=await query('wm_members',new URLSearchParams({select:'id,tenant_id,user_id,role,status',tenant_id:'eq.'+tenant,
+   user_id:'eq.'+user,status:'eq.active',limit:'2'}).toString());
+  check();
+  if(!Array.isArray(m)||m.length!==1||m[0].tenant_id!==tenant||m[0].user_id!==user||m[0].role!==expectedRole||
+    m[0].status!=='active'||!m[0].id||!['owner','hr','manager','employee'].includes(expectedRole))
+   throw Error('無法確認目前的工時報表權限');
+  return m[0].id;
 }
 async function wfQueryWeeklyReport(){
  const key=wfWeeklyKey(),data=app.data,from=app.weeklyReportDate,tenant=app.tenantId,user=app.user?.id,expectedRole=role(),mode=app.mode;
@@ -765,17 +776,7 @@ async function wfQueryWeeklyReport(){
  wfWeeklyRequest=request;wfWeeklyReport=null;
  const current=()=>wfWeeklyRequest===request&&app.tab==='reports'&&data===app.data&&key===wfWeeklyKey();
  const check=()=>{if(!current())throw Error('查詢日期、企業或登入身分已變更');};
- const verify=async()=>{
-  check();
-  if(!user||!tenant||!app.token)throw Error('無法驗證查詢身分');
-  const m=await query('wm_members',new URLSearchParams({select:'id,tenant_id,user_id,role,status',tenant_id:'eq.'+tenant,
-   user_id:'eq.'+user,status:'eq.active',limit:'2'}).toString());
-  check();
-  if(!Array.isArray(m)||m.length!==1||m[0].tenant_id!==tenant||m[0].user_id!==user||m[0].role!==expectedRole||
-    m[0].status!=='active'||!m[0].id||!['owner','hr','manager','employee'].includes(expectedRole))
-   throw Error('無法確認目前的工時報表權限');
-  return m[0].id;
- };
+ const verify=()=>wfVerifyWeeklyMember({tenant,user,expectedRole,check});
  render();
  try{
   const member=mode==='demo'?null:await verify();
@@ -792,7 +793,7 @@ async function wfQueryWeeklyReport(){
   for(const e of entries){const day=taiDay(e.punched_at);if(day>=from&&day<=to)events.set(e.member_id,(events.get(e.member_id)||0)+1);}
   if(mode!=='demo'&&await verify()!==member)throw Error('登入員工身分已變更');
   check();
-  wfWeeklyReport={key,data,from,to,rows:people.map(m=>{
+  wfWeeklyReport={key,data,from,to,member,rows:people.map(m=>{
    const p=paired.get(m.employee_code);
    return {code:m.employee_code,name:m.display_name,branch:branch(m.branch_id)?.name||'',count:events.get(m.id)||0,
     minutes:p.incomplete&&!p.valid?null:p.minutes,incomplete:p.incomplete};
@@ -805,7 +806,9 @@ function reports(){
  const loaded=wfCurrentWeeklyReport(),rows=loaded?.rows||[];
  const start=loaded?.from||app.weeklyReportDate,end=loaded?.to||(start?dayAdd(start,6):'');
  const busy=wfWeeklyRequest?.key===wfWeeklyKey()&&wfWeeklyRequest.data===app.data;
- heading('<button class="btn primary" data-action="exportCsv" '+(!loaded?'disabled':'')+'>⬇ 匯出週報 CSV</button>');
+ const exporting=!!loaded&&wfWeeklyDownload?.report===loaded;
+ heading('<button class="btn primary" data-action="exportCsv" '+(!loaded||exporting?'disabled':'')+'>'+
+  (exporting?'核對匯出權限…':'⬇ 匯出週報 CSV')+'</button>');
  $('appContent').innerHTML=(loaded?'<div class="cards">'+stat('期間',start.slice(5)+'～'+end.slice(5),'台灣起訖日')+
   stat('區間打卡筆數',rows.reduce((a,b)=>a+b.count,0),'上下班與休息事件')+
   stat('已配對工時',rows.some(x=>x.minutes!==null)?(rows.reduce((a,b)=>a+(b.minutes||0),0)/60).toFixed(1):'—','不含不完整時段')+
@@ -1024,6 +1027,35 @@ function showTenant(){openModal('建立企業',modalForm('tenant',[{name:'name',
 function csvSave(){
  const report=wfCurrentWeeklyReport();
  if(!report)throw Error('請先查詢目前企業及日期的七日工時');
+ return app.mode==='real'&&wfAdminMode?wfExportVerifiedWeekly(report):wfDownloadWeeklyCsv(report);
+}
+async function wfExportVerifiedWeekly(report){
+ if(wfWeeklyDownload?.report===report)return;
+ const task={report},tenant=app.tenantId,user=app.user?.id,expectedRole=role();
+ wfWeeklyDownload=task;
+ const current=()=>wfWeeklyDownload===task&&wfCurrentWeeklyReport()===report;
+ const check=()=>{if(!current())throw Error('查詢日期、企業或登入身分已變更');};
+ let revoked=false;
+ try{
+  render();
+  try{
+   if(await wfVerifyWeeklyMember({tenant,user,expectedRole,check})!==report.member)
+    throw Error('登入員工身分已變更');
+   check();
+  }catch{
+   if(!current())return;
+   wfWeeklyReport=null;revoked=true;
+   throw Error('無法再次確認週報查閱權限，未下載。請重新查詢。');
+  }
+  wfDownloadWeeklyCsv(report);
+ }finally{
+  if(wfWeeklyDownload===task){
+   wfWeeklyDownload=null;
+   if(revoked||wfCurrentWeeklyReport()===report)render();
+  }
+ }
+}
+function wfDownloadWeeklyCsv(report){
  const rows=[['員工編號','姓名','分店','打卡筆數','配對工時(小時)','未完成打卡'],...report.rows.map(x=>
   [x.code,x.name,x.branch,x.count,x.minutes===null?'':(x.minutes/60).toFixed(2),x.incomplete?'有':''])];
  const csv='\uFEFF'+rows.map(row=>row.map(reportCell).join(',')).join('\r\n');
@@ -1307,7 +1339,7 @@ document.addEventListener('click',async e=>{
  else if(a==='newShift')showShift();else if(a==='newLeaveRequest')showRequest('leave');else if(a==='newOvertimeRequest')showRequest('overtime');else if(a==='newCorrectionRequest')showRequest('correction');else if(a==='newEmployee')showEmployee();else if(a==='newBranch')showBranch();
  else if(a==='prevWeek'||a==='nextWeek'){app.date=wfStepScheduleDate(app.date,app.scheduleView,a==='prevWeek'?-1:1);app.autoSuggestions=null;wfAutoWork=null;render();}
  else if(a==='todayWeek'){app.date=today();app.autoSuggestions=null;wfAutoWork=null;render();}
- else if(a==='refreshReport')await wfQueryWeeklyReport();else if(a==='exportCsv')csvSave();
+ else if(a==='refreshReport')await wfQueryWeeklyReport();else if(a==='exportCsv')await csvSave();
  else if(a==='clock')await clockPunch(b.dataset.kind);
  else if(a==='readPeriodCalendar')await wfLoadPeriodCalendar(true);
  else if(a==='checkPunch')await clockPunch(null,{verifyOnly:true});

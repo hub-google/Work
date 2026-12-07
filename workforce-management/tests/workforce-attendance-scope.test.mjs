@@ -364,7 +364,7 @@ function weeklyFixture({employee=false,respond,onPunch,expectedMode='real'}={}){
  const key='2026-10-01',app={mode:expectedMode,tenantId:reportTenant,user:{id:who.user_id},token:'test',date:'2026-08-15',weeklyReportDate:key,tab:'reports',
   data:{members:[who,other],punches:Array.from({length:600},()=>({punched_at:'2026-12-01T08:00:00Z'}))}};
  const page={},calls=[],files=[],errors=[];
- const ctx=vm.createContext({URLSearchParams,app,wfAuthGeneration:0,role:()=>who.role,manager:()=>!employee,
+ const ctx=vm.createContext({URLSearchParams,app,wfAuthGeneration:0,wfAdminMode:false,role:()=>who.role,manager:()=>!employee,
   esc:String,branch:()=>({name:'QA branch'}),heading(){},stat:()=>'',panel:(t,s)=>s,table:(t,r)=>r.join('~'),tr:r=>r.join('|'),$:()=>page,person:()=>null,
   taiDay:t=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(t)),
   taiStamp:String,dayAdd:(day,n)=>new Date(Date.parse(day)+n*864e5).toISOString().slice(0,10),

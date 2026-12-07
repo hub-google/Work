@@ -22,7 +22,7 @@ const waitEnabled=(p,selector)=>p.waitForFunction(s=>document.querySelector(s)?.
 
 async function readonlyRoute(context,company,forward){
  const blocked=[];
- const observed={quota:[],month:0,scheduleRule:null,leavePolicy:[],pairedPunches:0,staffing:null};
+ const observed={quota:[],month:0,scheduleRule:null,leavePolicy:[],pairedPunches:0,staffing:null,weeklyRevoked:null};
  // Do not forward workflow data reads until the authenticated tenant list proves
  // this account is isolated to the named QA enterprise.
  const tenantResult=context.waitForEvent('response',response=>{
@@ -147,6 +147,15 @@ async function readonlyRoute(context,company,forward){
     assert.equal(q.get('ends_at'),'gt.'+staffingDay+'T02:00:00.000Z');
     assert.equal(q.get('starts_at'),'lt.'+staffingDay+'T03:00:00.000Z');
     state.shiftReads++;
+    return route.fulfill({headers:{'access-control-allow-origin':pages},json:[]});
+   }
+   if(observed.weeklyRevoked&&path==='/rest/v1/wm_members'&&m==='GET'&&u.searchParams.get('limit')==='2'){
+    const tenant=await verifiedTenant(),q=u.searchParams;
+    assert.equal(q.get('tenant_id'),'eq.'+tenant);
+    assert.equal(q.get('select'),'id,tenant_id,user_id,role,status');
+    assert.equal(q.get('status'),'eq.active');
+    assert.match(q.get('user_id')||'',/^eq\.[a-f0-9-]{36}$/i);
+    observed.weeklyRevoked.checks++;
     return route.fulfill({headers:{'access-control-allow-origin':pages},json:[]});
    }
    if(path==='/rest/v1/wm_attendance_anomalies'&&['GET','HEAD'].includes(m)){
@@ -497,6 +506,27 @@ export async function runAdminFeatureAcceptance({browser,account,company,foreign
    }
    await shot('23-admin-report-branch-department',{target:p.locator('#appContent .field').filter({has:p.locator('#detailDepartment')}),
     mask:[dept]});
+  });
+  await check('企業週報：匯出時查閱權限消失即停止下載（模擬權限，唯讀）',async()=>{
+   await nav(p,'reports');
+   const input=p.locator('#reportDate'),button=p.locator('[data-action="exportCsv"]');
+   await input.fill(dateShift(-9));
+   await input.dispatchEvent('change');
+   await click(p,'refreshReport');
+   await waitEnabled(p,'[data-action="exportCsv"]');
+   const state=guard.observed.weeklyRevoked={checks:0},downloads=[];
+   const observe=file=>downloads.push(file);
+   p.on('download',observe);
+   try{
+    await button.click();
+    const message=p.locator('#toast .error').filter({hasText:'無法再次確認週報查閱權限，未下載。請重新查詢。'});
+    await message.waitFor();
+    assert.equal(state.checks,1);
+    assert.equal(await button.isDisabled(),true);
+    assert.equal(await p.getByText('尚未取得此期間資料，請查詢。',{exact:true}).count(),1);
+    assert.equal(downloads.length,0);
+    await shot('24-admin-simulated-weekly-export-revoked',{target:message});
+   }finally{p.off('download',observe);guard.observed.weeklyRevoked=null;}
   });
   assert.deepEqual(guard.blocked,[],'Unexpected request blocked by the read-only QA browser');
  }finally{await context.close();}
