@@ -42,6 +42,10 @@ test('Cloudflare Work /mini/ is recognized as MINI and chooses Published, while 
   ['https://hub-google.github.io/Work/',false,'developing'],
   ['https://hub-google.github.io/Work/mini/',true,'developing'],
   ['https://hub-google.github.io/Work/mini/?line_env=published',true,'published'],
+  ['https://hub-google.github.io/LINE/workforce/?mini=1',true,'developing'],
+  ['https://hub-google.github.io/LINE/workforce-mini/?line_env=review',true,'review'],
+  ['https://hub-google.github.io/LINE/workforce-mini/?line_env=published',true,'published'],
+  ['https://example.com/LINE/workforce/?mini=1',false,'developing'],
  ]){
   const location=new URL(url);
   assert.deepEqual(select(location),{mode,env},url);
@@ -86,7 +90,7 @@ test('Optional private-device login survives a new WebView while shared-device l
 });
 
 test('Password recovery goes to the correct Work origin and never enables public MINI demo',()=>{
- assert.ok(client.includes("new URL(wfMiniMode?'../':'./',location.href).href"));
+ assert.ok(client.includes("new URL(wfMiniMode?'../':'./',wfMiniMode?document.baseURI:location.href).href"));
  assert.match(client,/app\.mode=wfMiniMode\?'real':'demo';app\.tenantId=wfMiniMode\?'':DEMO_ID/);
 });
 

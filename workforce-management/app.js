@@ -40,7 +40,7 @@ function wfClearAuth(){
 }
 
 // The LINE MINI App has its own independently deployed page; the original /workforce/ is always a normal website.
-const wfMiniMode=/(?:^|\/)(?:workforce-mini|mini)(?:\/|\/index\.html)?$/.test(location.pathname);
+const wfMiniMode=/(?:^|\/)(?:workforce-mini|mini)(?:\/|\/index\.html)?$/.test(location.pathname)||(/^\/LINE\/workforce\/(?:index\.html)?$/.test(location.pathname)&&location.hostname==='hub-google.github.io');
 const wfAdminMode=/(?:^|\/)admin(?:\/|\/index\.html)?$/.test(location.pathname);
 const wfWebQuery=new URLSearchParams(location.search);
 const wfWebView=wfMiniMode?'':(wfWebQuery.get('view')||(wfAdminMode?'workspace':''));
@@ -5085,7 +5085,7 @@ $('overlay').addEventListener('submit',async e=>{
  try{
   const values=Object.fromEntries(new FormData(form).entries());
   if(form.dataset.form==='wf_forgot_password'){
-   const redirect=new URL(wfMiniMode?'../':'./',location.href).href;
+   const redirect=new URL(wfMiniMode?'../':'./',wfMiniMode?document.baseURI:location.href).href;
    // This redirect must be allowlisted in Supabase Auth URL Configuration.
    await call('/auth/v1/recover?redirect_to='+encodeURIComponent(redirect),'POST',{email:String(values.email||'').trim()});
    closeModal();

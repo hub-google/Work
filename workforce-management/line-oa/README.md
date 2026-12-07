@@ -72,3 +72,11 @@
 | Published | https://hub-google.github.io/Work/mini/?line_env=published |
 
 - 不復原舊 LINE 專案網站、不改 release、不使用其他 OA 憑證。新 Work Pages 真實 Chromium 驗收通過；LINE 手機內首次登入、GPS、請假、主管審核仍須在端點更新後驗收。未聲稱手機實機通過。
+
+## 2026-12-07 已登記端點相容入口
+
+LINE Developers 仍指向舊端點，現有憑證無法修改管理設定。為恢復 LINE 入口且不搬回舊專案，舊 gh-pages 僅保留兩個無業務邏輯的 HTML 載入入口：
+- /LINE/workforce/?mini=1（Developing）
+- /LINE/workforce-mini/?line_env=review 或 published（Review / Published）
+
+兩入口直接讀取 Work/mini/ 的當前 HTML，所有 JS、CSS、資料與驗證均由 Work 維護。保留原始 document URL、query、hash 供 LIFF 初始化與二次導向，不以一般網頁跳轉破壞 LINE 登入。不得在舊 repo 複製或維護工作怪獸業務程式。Console 端點正式更新並驗收後即可移除相容入口。
