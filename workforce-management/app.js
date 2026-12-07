@@ -1683,6 +1683,7 @@ const baseAction=action;
 action=async function(name,data){
  if(!extraNames.has(name))return baseAction(name,data);
  if(app.busy)throw Error('上一個操作仍在處理中，請勿重複送出');
+ if(name==='assign_branch')wfValidateBranchSupport(data);
  if(name==='period_adjustment'){
   const p=wfPeriodState();
   if(p.kind!=='closed'||p.closure.id!==data.closure_id||!Array.isArray(p.adjustments)||
@@ -4115,15 +4116,42 @@ employees=function(){
    table(['員工','獲授權支援的門市','生效日','結束日'],rows),
    canAssign?'<button class="btn small" data-extra="showBranchSupport">新增跨店支援</button>':''));
 };
+const wfBranchSupportDateError='結束日期不能早於開始日期。';
+function wfBranchSupportOptions(){
+ const belongs=x=>app.mode==='demo'||x.tenant_id===app.tenantId;
+ return {staff:(app.data?.members||[]).filter(m=>belongs(m)&&m.status==='active'),
+  branches:(app.data?.branches||[]).filter(belongs)};
+}
+function wfValidateBranchSupport(data){
+ if(!manager())throw Error('需要主管權限');
+ const {staff,branches}=wfBranchSupportOptions(),{member_id,branch_id,active_from,active_until}=data;
+ if(!staff.some(m=>m.id===member_id)||!branches.some(b=>b.id===branch_id))
+  throw Error('請重新選擇目前企業的在職員工與支援門市。');
+ if(!wfValidWeeklyDate(active_from)||active_until&&!wfValidWeeklyDate(active_until))
+  throw Error('請選擇有效的支援日期。');
+ if(active_until&&active_until<active_from)throw Error(wfBranchSupportDateError);
+}
 function showBranchSupportForm(){
  if(!manager())throw Error('需要主管權限');
+ const {staff,branches}=wfBranchSupportOptions();
+ if(!staff.length||!branches.length)throw Error('目前沒有可指派的在職員工或門市。');
  showExtraForm('指派跨店支援','assign_branch',[
-  {name:'member_id',label:'支援員工',html:memberFilter(getSelected())},
-  {name:'branch_id',label:'支援門市',html:branchFilter()},
-  {name:'active_from',label:'開始日期',html:input('active_from','date',today())},
+  {name:'member_id',label:'支援員工',html:selectField('member_id',options(staff,m=>m.display_name,getSelected()))},
+  {name:'branch_id',label:'支援門市',html:selectField('branch_id',options(branches,b=>b.name))},
+  {name:'active_from',label:'開始日期',html:input('active_from','date',today(),'required')},
   {name:'active_until',label:'結束日期（可不填）',
-   html:'<input id="active_until" name="active_until" type="date">'}
+   html:'<input id="active_until" name="active_until" type="date" aria-describedby="wfBranchSupportDateHint">'+
+    '<p class="muted" id="wfBranchSupportDateHint" role="status"></p>'}
  ],'儲存跨店授權');
+ const from=$('active_from'),until=$('active_until'),hint=$('wfBranchSupportDateHint');
+ const validate=()=>{
+  until.min=from.value;
+  const error=from.value&&until.value&&until.value<from.value?wfBranchSupportDateError:'';
+  until.setCustomValidity(error);
+  hint.textContent=error;
+ };
+ for(const element of [from,until])for(const event of ['input','change'])element.addEventListener(event,validate);
+ validate();
 }
 document.addEventListener('click',e=>{
  if(!e.target.closest('#appContent, #pageActions'))return;

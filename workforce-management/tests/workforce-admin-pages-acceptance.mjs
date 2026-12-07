@@ -174,6 +174,23 @@ export async function runAdminFeatureAcceptance({browser,account,company,foreign
    assert.equal(guard.observed.month,2);
    await shot('10-admin-simulated-month-error');
   });
+  await check('跨店支援：錯序日期在送出前攔下（未儲存）',async()=>{
+   await nav(p,'employees');
+   await p.locator('[data-extra="showBranchSupport"]').click();
+   const form=p.locator('#overlay form[data-form="assign_branch"]');
+   const from=form.locator('#active_from'),until=form.locator('#active_until'),branch=form.locator('[name="branch_id"]');
+   assert.ok(await branch.locator('option').count()>=2,'Fixed QA enterprise must have two stores for support acceptance');
+   await branch.selectOption({index:1});
+   await from.fill('2030-05-12');
+   await until.fill('2030-05-11');
+   await form.getByRole('button',{name:'儲存跨店授權'}).click();
+   await form.getByText('結束日期不能早於開始日期。',{exact:true}).waitFor();
+   assert.equal(await until.getAttribute('min'),'2030-05-12');
+   assert.equal(await until.inputValue(),'2030-05-11');
+   assert.deepEqual(guard.blocked,[],'Even an invalid support request must not reach the network');
+   await shot('11-admin-branch-support-invalid-date',{target:form,mask:[form.locator('[name="member_id"]'),branch]});
+   await p.locator('#overlay [data-action="closeModal"]').first().click();
+  });
   assert.deepEqual(guard.blocked,[],'Unexpected request blocked by the read-only QA browser');
  }finally{await context.close();}
 }
