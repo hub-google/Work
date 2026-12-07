@@ -57,6 +57,10 @@ async function readonlyRoute(context,company,forward){
     if(path.endsWith('/wm_leave_balances'))observed.quota.push([params.p_tenant,params.p_member,params.p_on]);
     return forward(route);
    }
+   if(path==='/rest/v1/wm_attendance_anomalies'&&['GET','HEAD'].includes(m)){
+    blocked.push(m+' '+path+' (not needed for enterprise policy)');
+    return route.abort();
+   }
    if(path.startsWith('/rest/v1/wm_')&&['GET','HEAD'].includes(m)){
     const scope=u.searchParams.get('tenant_id'),tenant=await verifiedTenant();
     assert.equal(scope,'eq.'+tenant,'Read must stay in the expected QA enterprise');
@@ -239,6 +243,19 @@ export async function runAdminFeatureAcceptance({browser,account,company,foreign
    await p.locator('#detailResultStatus').getByText('請先查詢目前篩選條件，再查看或下載明細。',{exact:true}).waitFor();
    const panel=p.locator('#appContent .panel').filter({has:p.getByRole('heading',{name:'出勤明細',exact:true})});
    await shot('14-admin-attendance-refresh-revokes-export',{target:panel});
+  });
+  await check('企業異常規則：查看設定不讀取員工異常明細（唯讀）',async()=>{
+   await nav(p,'anomalies');
+   const header=p.getByRole('heading',{name:'企業異常判定設定',exact:true});
+   await header.waitFor();
+   assert.equal(await p.getByRole('heading',{name:'出勤異常清單',exact:true}).count(),0);
+   await p.locator('[data-extra="anomalyRule"]').click();
+   const form=p.locator('#overlay form[data-form="attendance_rule"]');
+   assert.match(await form.locator('#grace_minutes').inputValue(),/^\d+$/);
+   assert.match(await form.locator('#anomaly_sla_hours').inputValue(),/^\d+$/);
+   await shot('15-admin-anomaly-rules-without-case-read',{target:form});
+   await p.locator('#overlay [data-action="closeModal"]').first().click();
+   assert.deepEqual(guard.blocked,[],'The enterprise settings view must not request employee anomaly cases or write');
   });
   assert.deepEqual(guard.blocked,[],'Unexpected request blocked by the read-only QA browser');
  }finally{await context.close();}

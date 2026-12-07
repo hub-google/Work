@@ -2879,9 +2879,22 @@ async function wfOpenOwnMissingCorrection(id){
  if($('overlay')?.hidden===false)throw Error('請先關閉目前的表單');
  showRequest('correction',{member:own.id,type:wfMissingPunchTypes[event.kind],day:taiDay(event.expected_at)});
 }
+function wfAttendanceRulesPanel(){
+ const rule=app.data?.attendanceRules||{};
+ return panel('企業異常判定設定',
+  '<p>容許時間：'+esc(rule.grace_minutes??5)+' 分鐘；處理期限：'+esc(rule.anomaly_sla_hours??48)+
+  ' 小時；提醒靜音時段：'+esc(rule.quiet_from||'22:00')+'–'+esc(rule.quiet_until||'08:00')+'</p>'+
+  '<div class="notice">異常只比對原始打卡與已發布班表，不會修改打卡、判定法定加班或自動扣薪。已核准且涵蓋整班的請假不列缺卡。</div>',
+  app.mode==='real'&&['owner','hr'].includes(role())?'<button class="btn small" data-extra="anomalyRule">設定出勤規則</button>':'');
+}
 function renderAttendanceCases(){
+ if(wfAdminMode){
+  heading();
+  $('appContent').innerHTML=wfAttendanceRulesPanel();
+  return;
+ }
  heading(manager()?'<button class="btn primary" data-extra="scanAttendance">重新掃描異常</button>':'');
- const d=app.data||{},items=wfAttendanceCaseItems(),rule=d.attendanceRules||{},
+ const items=wfAttendanceCaseItems(),
   search=app.mode==='real'?wfAttendanceResult():null;
  const me=app.mode==='real'&&!manager()?
    items.filter(x=>person(x.member_id)?.user_id===app.user?.id):items;
@@ -2909,11 +2922,7 @@ function renderAttendanceCases(){
   stat('已結案',me.filter(x=>x.status==='resolved').length,period)+
   stat('逾期未處理',opened.filter(x=>new Date(x.due_at)<new Date()).length,'以設定 SLA 計算')+'</div>':'')+
   panel('出勤異常清單',controls+detail)+
-  panel('企業異常判定設定',
-   '<p>容許時間：'+esc(rule.grace_minutes??5)+' 分鐘；處理期限：'+esc(rule.anomaly_sla_hours??48)+
-   ' 小時；提醒靜音時段：'+esc(rule.quiet_from||'22:00')+'–'+esc(rule.quiet_until||'08:00')+'</p>'+
-   '<div class="notice">異常只比對原始打卡與已發布班表，不會修改打卡、判定法定加班或自動扣薪。已核准且涵蓋整班的請假不列缺卡。</div>',
-   app.mode==='real'&&['owner','hr'].includes(role())?'<button class="btn small" data-extra="anomalyRule">設定出勤規則</button>':'')+
+  wfAttendanceRulesPanel()+
   (manager()?'<p class="muted">每次可檢查最多 31 天內已結束的班次，重複檢查不會新增相同異常。</p>':'');
 }
 const prevRenderForAnomalies=render;
@@ -2921,7 +2930,7 @@ render=function(){
  prevRenderForAnomalies();
  if(app.data&&app.tab==='anomalies'){
   renderAttendanceCases();
-  if(app.mode==='real'&&!wfAttendanceResult()){
+  if(!wfAdminMode&&app.mode==='real'&&!wfAttendanceResult()){
    const key=wfAttendanceCaseKey(),data=app.data;
    queueMicrotask(()=>{if(!wfAttendanceResult()&&data===app.data&&key===wfAttendanceCaseKey())void wfLoadAttendanceCases();});
   }
