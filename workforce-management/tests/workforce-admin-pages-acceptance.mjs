@@ -222,6 +222,24 @@ export async function runAdminFeatureAcceptance({browser,account,company,foreign
    await shot('13-admin-template-break-longer-than-shift',{target:form});
    await p.locator('#overlay [data-action="closeModal"]').first().click();
   });
+  await check('出勤明細：重新整理保留假別，舊匯出失效（唯讀）',async()=>{
+   await nav(p,'reports');
+   const mode=p.locator('#detailMode'),leave=p.locator('#detailLeaveKind');
+   const csv='[data-extra="exportAttendanceDetail"]',xlsx='[data-extra="exportAttendanceXlsx"]';
+   await mode.selectOption('leave');
+   await leave.selectOption('annual');
+   await p.locator('[data-extra="runAttendanceDetail"]').click();
+   await waitEnabled(p,csv);
+   await p.locator('#refreshBtn').click();
+   await p.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');
+   assert.equal(await mode.inputValue(),'leave');
+   assert.equal(await leave.inputValue(),'annual');
+   assert.equal(await p.locator(csv).isDisabled(),true);
+   assert.equal(await p.locator(xlsx).isDisabled(),true);
+   await p.locator('#detailResultStatus').getByText('請先查詢目前篩選條件，再查看或下載明細。',{exact:true}).waitFor();
+   const panel=p.locator('#appContent .panel').filter({has:p.getByRole('heading',{name:'出勤明細',exact:true})});
+   await shot('14-admin-attendance-refresh-revokes-export',{target:panel});
+  });
   assert.deepEqual(guard.blocked,[],'Unexpected request blocked by the read-only QA browser');
  }finally{await context.close();}
 }

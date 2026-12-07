@@ -158,6 +158,7 @@ async function demo(action='snapshot',data={}){return call('/rest/v1/rpc/wm_demo
 async function query(table,params=''){return call('/rest/v1/'+table+'?'+params,'GET',null,app.token);}
 async function reload(silent=false){
  if(app.busy){app.reloadQueued=true;$('connectionLabel').textContent='資料更新中';return;}
+ if(app.tab==='reports')wfPrepareAttendanceDetailReload();
  const scope=wfWorkspaceScope(),mode=app.mode,userId=app.user?.id;
  let data=null,tenants=app.tenants,tenant=app.tenantId;
  // Keep in-flight rows local, even when a later request requires the same tenant again.
@@ -4419,6 +4420,15 @@ function wfInvalidateAttendanceDetail(message,mode){
  }
  return generation;
 }
+function wfPrepareAttendanceDetailReload(){
+ const current=wfAttendanceDetailDraftInScope()||wfAttendanceDetailInScope();
+ if(current){
+  const {from,to,branchId,departmentId,memberId,jobTitle,mode,leaveKind}=current;
+  app.attendanceDetailDraft={scope:wfWorkspaceScope(),role:role(),
+   values:{from,to,branchId,departmentId,memberId,jobTitle,mode,leaveKind}};
+ }
+ wfInvalidateAttendanceDetail('資料重新整理中；請重新查詢後再下載。',current?.mode);
+}
 function reportCell(v){return '"'+wfCsvCellText(v).replaceAll('"','""')+'"';}
 function wfCsvCellText(v){
  const x=String(v??'');return /^\s*[=+\-@]/.test(x)?"'"+x:x;
@@ -4707,7 +4717,8 @@ async function wfRunAttendanceQuery(weekly=null){
  };
  const assertCriteria=()=>{if(weekly)return weekly.check();if(JSON.stringify(wfReportDetailCriteria())!==criteriaKey)
   throw Error('篩選條件已變更，請重新查詢');};
- if(!weekly&&['detailBranch','detailDepartment','detailMember'].some(id=>$(id)?.selectedOptions?.[0]?.disabled))
+ const appliedFilters=['detailBranch','detailDepartment','detailMember',...(reportMode==='leave'?['detailLeaveKind']:[])];
+ if(!weekly&&appliedFilters.some(id=>$(id)?.selectedOptions?.[0]?.disabled))
   throw Error('原篩選條件已不可用，請重新選擇');
  if(!from||!to||to<from||dayAdd(from,30)<to)throw Error('查詢日期必須在連續 31 日內');
  if(jobTitle.length>80||leaveKind.length>48)throw Error('職稱或假別超過查詢長度');
@@ -4847,7 +4858,7 @@ reports=function(){
   '<option value="compare" '+(compare?'selected':'')+'>排班與原始出勤對照</option></select></div>'+
   '<div class="field" id="detailLeaveField" '+(isLeave?'':'hidden')+'><label for="detailLeaveKind">假別</label>'+
   '<select id="detailLeaveKind"><option value="">全部已核准假別</option>'+
-  leaveKinds.map(k=>'<option value="'+esc(k)+'" '+(saved?.leaveKind===k?'selected':'')+'>'+esc(kind(k))+'</option>').join('')+'</select></div></div>'+
+  wfDetailFilterOptions(leaveKinds.map(id=>({id})),item=>kind(item.id),saved?.leaveKind)+'</select></div></div>'+
   '<div class="flex"><button class="btn primary" data-extra="runAttendanceDetail">查詢出勤明細</button>'+
   '<button class="btn" data-extra="exportAttendanceDetail" '+(!d?'disabled':'')+'>下載明細 CSV</button>'+
   '<button class="btn" data-extra="exportAttendanceXlsx" '+(!d?'disabled':'')+'>下載明細 Excel (.xlsx)</button></div>';
