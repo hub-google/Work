@@ -206,7 +206,7 @@ async function reload(silent=false){
   }
   if(obsolete())return restart();
   app.tenantId=tenant;app.tenants=tenants;app.data=data;
-  $('connectionLabel').textContent=app.data?'資料已更新':'尚未登入';
+  $('connectionLabel').textContent=app.data?'資料已同步':'尚未登入';
   if(!silent)banner(app.data?'已取得最新資料':'請先登入或建立企業');
  }catch(e){
   if(obsolete())return restart();
