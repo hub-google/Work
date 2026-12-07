@@ -4858,10 +4858,12 @@ TABS.org=['組織與權限','設定部門、主管隸屬與員工帳號，審核
 })();
 const WF_ROLES={owner:'企業總管理者',hr:'人資管理者',manager:'部門／團隊主管',employee:'一般員工'};
 const wfAdmin=()=>app.mode==='real'&&['owner','hr'].includes(role());
+const wfManagerChoices=(exclude='')=>(app.data?.members||[]).filter(
+ m=>m.id!==exclude&&m.status==='active'&&['owner','hr','manager'].includes(m.role));
 const wfManagerOptions=(selected='',exclude='')=>'<option value="">不指定上級主管</option>'+
- (app.data?.members||[]).filter(m=>m.id!==exclude&&m.status==='active'&&['owner','hr','manager'].includes(m.role))
- .map(m=>'<option value="'+esc(m.id)+'" '+(selected===m.id?'selected':'')+'>'+
+ wfManagerChoices(exclude).map(m=>'<option value="'+esc(m.id)+'" '+(selected===m.id?'selected':'')+'>'+
  esc(m.display_name+' · '+(m.job_title||WF_ROLES[m.role]))+'</option>').join('');
+const wfOrgChooseSupervisor='__choose_supervisor__';
 const wfDeptOptions=(selected='')=>'<option value="">不指定部門</option>'+
  (app.data?.departments||[]).map(x=>'<option value="'+esc(x.id)+'" '+(selected===x.id?'selected':'')+'>'+esc(x.name)+'</option>').join('');
 const wfRoleOptions=(selected='employee')=>
@@ -4973,14 +4975,25 @@ function wfEditModal(id){
  if(!wfAdmin())throw Error('只有企業管理者可以編輯組織');
  const m=(app.data?.members||[]).find(x=>x.id===id);
  if(!m||m.role==='owner')throw Error('不可編輯企業擁有者角色');
+ const supervisor=m.reports_to||'';
+ // A missing option must not turn an existing reporting relationship into null.
+ const requiresChoice=!!supervisor&&!wfManagerChoices(m.id).some(parent=>parent.id===supervisor);
+ const prompt=requiresChoice?'<option value="'+wfOrgChooseSupervisor+'" selected disabled>原直屬主管已不可用，請重新選擇</option>':'';
  openModal('設定人員層級 · '+m.display_name,modalForm('wf_org_edit',[
  {name:'p_member',label:'員工身分',wide:true,html:'<input name="p_member" value="'+esc(m.id)+'" type="hidden"><div class="org-edit-subject">'+esc(m.display_name)+'</div>'},
  {name:'p_role',label:'角色權限',html:selectField('p_role',wfRoleOptions(m.role))},
  {name:'p_job_title',label:'職稱',html:'<input id="p_job_title" name="p_job_title" maxlength="80" value="'+esc(m.job_title||'')+'">'},
- {name:'p_reports_to',label:'直屬主管',html:'<select id="p_reports_to" name="p_reports_to">'+wfManagerOptions(m.reports_to||'',m.id)+'</select>'},
+ {name:'p_reports_to',label:'直屬主管',html:'<select id="p_reports_to" name="p_reports_to"'+
+  (requiresChoice?' aria-describedby="wfOrgSupervisorHint"':'')+'>'+prompt+wfManagerOptions(supervisor,m.id)+'</select>'+
+  (requiresChoice?'<p id="wfOrgSupervisorHint" class="muted">請選擇有效主管，或明確選「不指定上級主管」。系統不會自動清除原有直屬關係。</p>':'')},
  {name:'p_department',label:'所屬部門',html:'<select id="p_department" name="p_department">'+wfDeptOptions(m.department_id||'')+'</select>'}
  ],'儲存組織設定')+
  '<p class="org-form-tip">主管權限會隨上下級設定即時生效。不能設定跨企業上級，也不能形成循環管理鏈。</p>');
+ if(requiresChoice){
+  const selector=$('p_reports_to'),save=selector.form.querySelector('[type="submit"]');
+  const update=()=>{save.disabled=selector.value===wfOrgChooseSupervisor||selector.selectedIndex<0;};
+  selector.addEventListener('change',update);update();
+ }
 }
 function wfDepartmentModal(){
  if(!wfAdmin())throw Error('只有企業管理者可以新增部門');
@@ -5029,6 +5042,8 @@ $('overlay').addEventListener('submit',async event=>{
    const result=await call('/rest/v1/rpc/wm_org_invite','POST',payload,app.token);
    await reload(true);wfInvitationResult(result);
   }else if(form.dataset.form==='wf_org_edit'){
+   if(typeof f.p_reports_to!=='string'||f.p_reports_to===wfOrgChooseSupervisor)
+    throw Error('請先選擇有效的直屬主管，或指定不設主管。');
    await call('/rest/v1/rpc/wm_org_set_member','POST',{
     p_member:f.p_member,p_role:f.p_role,p_reports_to:f.p_reports_to||null,
     p_job_title:f.p_job_title||'',p_department:f.p_department||null},app.token);
