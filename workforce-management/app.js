@@ -998,6 +998,12 @@ function showEmployee(){openModal('新增員工',modalForm('employee',[
 {name:'employment_type',label:'聘僱類型',html:selectField('employment_type','<option value="full_time">正職</option><option value="part_time">兼職</option>'),wide:true}
  ],'新增員工'));}
 function showBranch(){openModal('新增分店',modalForm('branch',[{name:'name',label:'分店名稱',html:input('name','text','','maxlength="60"'),wide:true}],'建立分店'));}
+function wfSignupMessage(result){
+ const user=result?.user||result;
+ if(Array.isArray(user?.identities)&&user.identities.length===0)return '此電子郵件已註冊，請直接登入；忘記密碼可使用重設密碼功能。';
+ if(Array.isArray(user?.identities)&&user.identities.length>0)return '請查收註冊驗證信，未收到可重新寄送。';
+ return '如為新帳號，請查收驗證信；若已註冊，請直接登入或重設密碼。未收到驗證信可重新寄送。';
+}
 function showAuth(){
  const body='<div class="tabs-secondary"><button type="button" class="active" id="loginTab">登入</button><button type="button" id="registerTab">註冊</button></div>'+
  '<form data-form="auth"><div class="form-grid"><div class="field wide"><label for="wfAuthEmail">電子郵件</label><input id="wfAuthEmail" type="email" name="email" required autocomplete="username"></div><div class="field wide"><label for="wfAuthPassword">密碼</label><input id="wfAuthPassword" type="password" name="password" required autocomplete="current-password"></div></div><div class="field wide"><label><input type="checkbox" name="remember" value="yes"> 這台個人裝置記住登入 7 天（共用裝置勿選）</label></div><div class="modal-actions"><button class="btn primary" type="submit" id="authSubmit">登入</button></div></form>'+
@@ -1321,7 +1327,9 @@ $('overlay').addEventListener('submit',async e=>{
   if(form.dataset.form==='auth'){
    const ep=register?'/auth/v1/signup?redirect_to='+encodeURIComponent(wfAuthReturnUrl()):'/auth/v1/token?grant_type=password';
    const result=await call(ep,'POST',{email:f.email,password:f.password});
-   if(register && !(result.access_token||result.session?.access_token)){banner('如為新帳號，請查收驗證信；若已註冊，請直接登入或重設密碼。未收到驗證信可重新寄送。');authTab(false);submit.disabled=false;return;}
+   if(register && !(result.access_token||result.session?.access_token)){
+    banner(wfSignupMessage(result));authTab(false);submit.disabled=false;return;
+   }
    const token=result.access_token||result.session?.access_token,user=result.user||result.session?.user;
    if(!token||!user)throw Error('登入未取得有效工作階段，請確認信箱驗證');
    wfAuthGeneration++;app.token=token;app.user=user;app.mode='real';app.tenantId='';wfWebRoute('workspace');
