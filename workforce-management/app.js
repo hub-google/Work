@@ -1452,7 +1452,7 @@ schedule=function(){
  const requirements=(d.requirements||[]).map(x=>tr([
   esc(branch(x.branch_id)?.name||'—'),
   esc(['日','一','二','三','四','五','六'][x.weekday]),
-  esc(String(x.starts_local).slice(0,5))+'—'+esc(String(x.ends_local).slice(0,5)),
+  esc(String(x.starts_local).slice(0,5))+'—'+esc(String(x.ends_local).slice(0,5))+wfStaffingEndLabel(x.starts_local,x.ends_local),
   String(x.needed)+' 人']));
  $('appContent').insertAdjacentHTML('beforeend',
   panel('可上班／不可上班時段',table(['員工','開始','結束','偏好','備註','審核','操作'],availability),
@@ -1928,14 +1928,30 @@ function showTemplate(){
  }
  update();
 }
+function wfStaffingEndLabel(start,end){
+ const time=/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?$/;
+ if(!time.test(start)||!time.test(end))return '';
+ const seconds=clock=>{const [h,m,s='0']=clock.split(':');return Number(h)*3600+Number(m)*60+Number(s);};
+ const from=seconds(start),to=seconds(end);
+ return to===from?'（翌日結束，共 24 小時）':to<from?'（翌日結束）':'';
+}
 function showRequirement(){
  showExtraForm('設定分店最低人力需求','requirement',[
-  {name:'branch_id',label:'門市',html:branchFilter()},
+  {name:'branch_id',label:'門市',html:selectField('branch_id',options(app.data?.branches||[],b=>b.name))},
   {name:'weekday',label:'星期',html:selectField('weekday',Array.from({length:7},(_,i)=>'<option value="'+i+'">週'+['日','一','二','三','四','五','六'][i]+'</option>').join(''))},
   {name:'starts_local',label:'開始時間',html:input('starts_local','time','09:00')},
-  {name:'ends_local',label:'結束時間',html:input('ends_local','time','18:00')},
+  {name:'ends_local',label:'結束時間',html:input('ends_local','time','18:00','aria-describedby="wfRequirementWindow"')+
+   '<p class="muted" id="wfRequirementWindow" role="status"></p>'},
   {name:'needed',label:'最低人數',html:input('needed','number','2','min="1" max="100"'),wide:true}
  ],'儲存人力需求');
+ const from=$('starts_local'),to=$('ends_local'),detail=$('wfRequirementWindow');
+ const update=()=>{
+  detail.textContent=from.validity.valid&&to.validity.valid
+   ?'臺灣時間：'+from.value+' 至 '+to.value+(wfStaffingEndLabel(from.value,to.value)||'（同日結束）')
+   :'請輸入開始及結束時間。';
+ };
+ for(const field of [from,to])for(const event of ['input','change'])field.addEventListener(event,update);
+ update();
 }
 function showDepartment(){
  showExtraForm('新增部門','department',[

@@ -439,6 +439,24 @@ export async function runAdminFeatureAcceptance({browser,account,company,foreign
    await form.getByRole('button',{name:'取消'}).click();
    assert.deepEqual(guard.blocked,[],'Editing a draft must never write the grant');
   });
+  await check('門市最低人力：跨夜與 24 小時清楚區分（唯讀，未儲存）',async()=>{
+   await nav(p,'schedule');
+   await p.locator('[data-action="newRequirement"]').click();
+   const form=p.locator('#overlay form[data-form="requirement"]'),start=form.locator('#starts_local'),end=form.locator('#ends_local');
+   const detail=form.locator('#wfRequirementWindow');
+   await start.fill('22:00');
+   await end.fill('02:00');
+   assert.match(await detail.innerText(),/22:00 至 02:00（翌日結束）/);
+   await end.fill('22:00');
+   assert.match(await detail.innerText(),/翌日結束，共 24 小時/);
+   await end.fill('23:00');
+   assert.match(await detail.innerText(),/同日結束/);
+   assert.equal(await form.getByLabel('門市',{exact:true}).count(),1);
+   await end.fill('02:00');
+   await shot('32-admin-staffing-overnight-setting',{target:form,mask:[form.locator('#branch_id')]});
+   await form.getByRole('button',{name:'取消'}).click();
+   assert.deepEqual(guard.blocked,[],'Checking an overnight window must not write it');
+  });
   await check('企業出勤明細：休息結束缺卡不計工時（模擬資料，唯讀）',async()=>{
    await nav(p,'reports');
    await p.locator('#detailMode').selectOption('punch');
