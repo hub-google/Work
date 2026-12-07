@@ -32,6 +32,22 @@ jobs:
           test -s dist/mini/index.html
           printf '%s\n' "$GITHUB_SHA" > dist/build.txt
           touch dist/.nojekyll
+      - name: 產出 LINE 聊天室圖文選單圖片
+        run: |
+          python3 -m pip install --disable-pip-version-check Pillow
+          sudo apt-get install -y -qq fonts-noto-cjk
+          python3 - <<'PY'
+          import sys, pathlib, hashlib
+          sys.path.insert(0,'.github/scripts')
+          import publish_workforce_rich_menu as p
+          out=pathlib.Path('workforce-management/dist/line-oa')
+          out.mkdir(parents=True,exist_ok=True)
+          for role in ('employee','manager'):
+              image=p.generate_image(role)
+              path=out/(role+'-v2.png')
+              path.write_bytes(image)
+              print(path.name, hashlib.sha256(image).hexdigest(),len(image))
+          PY
       - name: 核心程式驗證
         run: node --test workforce-management/tests/workforce-prd.test.mjs workforce-management/tests/workforce-auth-session.test.mjs workforce-management/tests/workforce-mini-app.test.mjs
       - uses: actions/upload-pages-artifact@v3
