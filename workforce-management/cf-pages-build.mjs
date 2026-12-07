@@ -9,19 +9,24 @@ const out=path.join(root,"dist");
 await rm(out,{recursive:true,force:true});
 await mkdir(path.join(out,"vendor"),{recursive:true});
 await mkdir(path.join(out,"mini","vendor"),{recursive:true});
+await mkdir(path.join(out,"admin","vendor"),{recursive:true});
 const common=["app.js","swap-sync.js","style.css"];
-for(const file of ["index.html",...common])await copyFile(path.join(root,file),path.join(out,file));
+for(const file of ["index.html","style.css"])await copyFile(path.join(root,file),path.join(out,file));
+for(const file of common)await copyFile(path.join(root,file),path.join(out,"admin",file));
+await copyFile(path.join(root,"admin","index.html"),path.join(out,"admin","index.html"));
 for(const file of common)await copyFile(path.join(root,file),path.join(out,"mini",file));
 await copyFile(path.join(root,"mini","index.html"),path.join(out,"mini","index.html"));
 await copyFile(path.join(root,"mini","mini.css"),path.join(out,"mini","mini.css"));
-for(const sub of ["","mini/"]){
+for(const sub of ["admin/","mini/"]){
   for(const file of ["qrcode.min.js","QR-CODE-LICENSE"]){
     await copyFile(path.join(root,"vendor",file),path.join(out,sub,"vendor",file));
   }
 }
 const page=await readFile(path.join(out,"index.html"),"utf8");
-if(!page.includes("./app.js")||!page.includes("./style.css"))throw Error("Work assets missing");
+if(page.includes("id=\"appContent\"")||!page.includes("./style.css"))throw Error("Public site must be independent");
+const adminPage=await readFile(path.join(out,"admin","index.html"),"utf8");
+if(!adminPage.includes("./app.js")||!adminPage.includes("id=\"appContent\""))throw Error("Admin assets missing");
 const miniPage=await readFile(path.join(out,"mini","index.html"),"utf8");
 if(!miniPage.includes("./mini.css"))throw Error("Work MINI assets missing");
 await writeFile(path.join(out,"_headers"),"/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n","utf8");
-console.log("Built static Work site and /mini/ without Cloudflare Worker");
+console.log("Built public site, /admin/ and /mini/ independently");

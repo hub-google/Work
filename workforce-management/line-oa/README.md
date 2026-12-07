@@ -9,7 +9,7 @@
 - **固定入口**：建立一個獨立「工作怪獸」LINE OA，員工加入好友後，從與 OA 的聊天室底部圖文選單進入 MINI App。
 - **使用介面**：原本獨立的 `/LINE/workforce-mini/`，仍使用既有 Supabase 資料庫、員工權限和表單。
 - **後續進階**：通過 Verified MINI App 認證後，可以提供 LINE 官方「加入手機主畫面」捷徑；未認證 Published 不能依賴該功能。台灣 LINE 的 MINI App「收藏」功能不適用於日本以外區域；不要拿它當員工入口。
-- **原本網頁**：`/LINE/workforce/` 繼續獨立提供桌面版和公開 Demo，不改成 MINI App。
+- **一般網頁**：`/Work/` 僅宣傳；`/Work/admin/` 提供企業設定、報表與管理試用，員工及主管日常操作在 LINE MINI App。
 
 官方文件：[MINI App 連 LINE OA 圖文選單](https://developers.line.biz/en/docs/line-mini-app/service/line-mini-app-oa/)、
 [MINI App 主畫面捷徑限制](https://developers.line.biz/en/docs/line-mini-app/develop/add-to-home-screen/)。

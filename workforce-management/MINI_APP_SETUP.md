@@ -61,3 +61,11 @@ LINE Console 的 Review 和 Published 設定是否立即生效，依認證狀態
 已新增六格圖文選單設定及 LIFF 初始化後的 `tab` 深連結路由，詳細設定見 [LINE OA 固定入口](./line-oa/README.md)。只有 Verified MINI App 才能在正式環境使用 LINE 的官方手機主畫面捷徑；不能將未認證 Published 誤當成可加手機桌面的版本。
 
 **登入注意**：目前 WF 將 Supabase 登入保存在 `sessionStorage`，LINE WebView 關閉後不保證仍保持登入；此為登入工作階段安全問題，不可透過把 OA 選單設成固定入口而視為已解決。
+
+## 2026-12-07 介面分流（取代前文舊入口用途）
+
+- /Work/：公開宣傳首頁，不載入日常工作台。
+- /Work/admin/：企業管理後台，組織、員工、排班／假別／出勤規則、報表、月結、備份；一般員工不進入。
+- /Work/mini/：LINE 內日常工作，員工查看班表、打卡、差勤、換班、通知；主管另可排班與審核。LINE 原始瀏覽器網址僅引導回 LINE。
+- 新員工邀請及 QR 打卡連結使用 Published MINI App 永久連結。現有後端、資料與權限不變。
+- LINE Console 的 Published Endpoint 必須仍為 /Work/mini/?line_env=published；實際手機操作、首次登入、邀請及 QR 尚須實機驗收。

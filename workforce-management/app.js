@@ -41,8 +41,9 @@ function wfClearAuth(){
 
 // The LINE MINI App has its own independently deployed page; the original /workforce/ is always a normal website.
 const wfMiniMode=/(?:^|\/)(?:workforce-mini|mini)(?:\/|\/index\.html)?$/.test(location.pathname);
+const wfAdminMode=/(?:^|\/)admin(?:\/|\/index\.html)?$/.test(location.pathname);
 const wfWebQuery=new URLSearchParams(location.search);
-const wfWebView=wfMiniMode?'':(wfWebQuery.get('view')||'');
+const wfWebView=wfMiniMode?'':(wfWebQuery.get('view')||(wfAdminMode?'workspace':''));
 const wfWebDeepLink=!wfMiniMode&&(wfWebQuery.has('invite')||wfWebQuery.has('wqr')||wfWebQuery.has('code')||/^(?:#)?(?:.*&)?(?:invite|access_token|type)=/.test(location.hash||''));
 const wfWebExplicit=!wfMiniMode&&(['trial','login','register','workspace'].includes(wfWebView)||wfWebDeepLink);
 const wfWebTrial=wfWebView==='trial'&&!wfWebDeepLink;
@@ -58,11 +59,16 @@ const wfMiniEnvironment=new URLSearchParams(location.search).get('line_env')||
 const wfMiniEnvironmentNames={developing:'開發測試',review:'送審測試',published:'正式發布'};
 // OA rich-menu deep links are deliberately read only after liff.init() resolves.
 // LINE temporarily stores link parameters in liff.state during initialization.
-const wfMiniMenuTabs=new Set(['punch','schedule','requests','approvals','inbox','overview']);
+const wfMiniMenuTabs=new Set(['punch','schedule','requests','approvals','inbox','overview','qr','line','anomalies','reports']);
+let wfMiniClientReady=false;
+const wfPublishedMiniUrl='https://miniapp.line.me/2012649406-KzlLEZT6/';
+function wfEmployeeEntry(params={}){const u=new URL(wfPublishedMiniUrl);for(const [k,v] of Object.entries(params))u.searchParams.set(k,v);return u.href;}
 function wfMiniOpenRequestedTab(){
  if(!wfMiniMode)return;
  const target=new URLSearchParams(location.search).get('tab');
- if(target&&wfMiniMenuTabs.has(target))setTab(target);
+ const qr=new URLSearchParams(location.search).get('wqr');
+ if(qr&&/^[0-9a-f]{48}$/i.test(qr)){app.qrToken=qr;setTab('qr');}
+ else if(target&&wfMiniMenuTabs.has(target))setTab(target);
 }
 const TABS={
  overview:['工作總覽','掌握團隊今天的排班、打卡及待審事項。'],
@@ -1357,7 +1363,7 @@ $('overlay').addEventListener('submit',async e=>{
   }
  }catch(err){banner(err.message,true);submit.disabled=false;}
 });
-function logout(){wfAuthGeneration++;app.attendanceDetailDraft=null;const previous=app.token;app.token=null;app.user=null;app.data=null;app.tenants=[];app.mode=wfMiniMode?'real':'demo';app.tenantId=wfMiniMode?'':DEMO_ID;wfClearPunchRecovery();wfClearAuth();if(previous)void fetch(API+'/auth/v1/logout',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+previous}}).catch(()=>{});if(wfWebExplicit){location.assign(new URL('./',location.href).href);return;}reload(true);banner('已登出企業模式');}
+function logout(){wfAuthGeneration++;app.attendanceDetailDraft=null;const previous=app.token;app.token=null;app.user=null;app.data=null;app.tenants=[];app.mode=wfMiniMode?'real':'demo';app.tenantId=wfMiniMode?'':DEMO_ID;wfClearPunchRecovery();wfClearAuth();if(previous)void fetch(API+'/auth/v1/logout',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+previous}}).catch(()=>{});if(wfWebExplicit){location.assign(new URL(wfAdminMode?'../':'./',location.href).href);return;}reload(true);banner('已登出企業模式');}
 try{const saved=wfWebTrial?null:wfReadAuth();if(saved?.token&&saved?.user){app.token=saved.token;app.user=saved.user;app.mode='real';app.tenantId='';}}catch{}
 if(wfMiniMode&&!app.token){app.mode='real';app.tenantId='';}
 if(wfWebExplicit&&!wfWebTrial&&!app.token){app.mode='real';app.tenantId='';}
@@ -1854,7 +1860,7 @@ async function showInvite(memberId){
  if(role()!=='owner')throw Error('只有企業擁有者可以邀請');
  const token=await call('/rest/v1/rpc/wm_create_invite','POST',
   {p_tenant:app.tenantId,p_member:memberId},app.token);
- const href=location.origin+location.pathname+'#invite='+encodeURIComponent(token);
+ const href=wfEmployeeEntry({legacy_invite:token});
  openModal('員工一次性邀請','<p>此邀請七日內有效，且只能使用一次。請將連結交給指定員工，他登入自己的帳號後才可加入企業。</p>'+
  '<div class="field"><label>邀請網址</label><textarea readonly id="inviteUrl" rows="4">'+esc(href)+'</textarea></div>'+
  '<div class="modal-actions"><button class="btn primary" data-extra="copyInvite">複製邀請連結</button></div>');
@@ -3959,7 +3965,9 @@ async function initializeWFMini(){
   const liff=await loadLineSdk();
   if(!liff)throw Error('LINE SDK 載入失敗');
   await liff.init({liffId:selected.liffId,withLoginOnExternalBrowser:false});
-  wfMiniOpenRequestedTab();
+  wfMiniClientReady=liff.isInClient()&&liff.isLoggedIn();
+  if(wfMiniClientReady){wfMiniOpenRequestedTab();initializeOrgInvite();}
+  render();
   return liff;
  })();
  return wfMiniInitPromise;
@@ -3972,7 +3980,7 @@ async function connectWorkforceLine(){
  const liff=wfMiniMode?await initializeWFMini():await loadLineSdk();
  if(!liff)throw Error('LINE SDK 初始化失敗');
  if(!wfMiniMode)await liff.init({liffId:selectedId});
- if(!liff.isLoggedIn()){liff.login({redirectUri:location.href});return;}
+ if(!liff.isLoggedIn()){if(wfMiniMode)throw Error('請從 LINE 開啟工作怪獸');liff.login({redirectUri:location.href});return;}
  const idToken=liff.getIDToken();
  if(!idToken)throw Error('LINE 尚未授權 openid 身分，請重新授權');
  // The edge function independently verifies the LINE token and current Supabase employee membership.
@@ -3981,17 +3989,10 @@ async function connectWorkforceLine(){
  if(result.linked){banner('LINE 身分驗證與員工綁定完成');await refreshLineStatus();}
 }
 if(wfMiniMode){
- wfMiniBanner('正在連接 WF LINE MINI App…');
+ wfMiniBanner('正在開啟工作怪獸…',wfPublishedMiniUrl);
  void (async()=>{
-  try{
-   const liff=await initializeWFMini();
-   if(liff.isLoggedIn()){
-    wfMiniBanner('已連接 LINE MINI App。請登入 WF 企業帳號，到「LINE 通知」綁定員工身分。');
-   }else{
-    wfMiniBanner('尚未登入 LINE。可從 LINE 開啟 MINI App，或使用原本的 WF 企業帳號登入。',
-     'https://miniapp.line.me/'+encodeURIComponent(wfMiniChannelLiffId));
-   }
-  }catch(error){wfMiniBanner(error.message||'MINI App 初始化失敗');}
+  try{await initializeWFMini();if(wfMiniClientReady)$('wfMiniBanner').hidden=true;else wfMiniBanner('請在 LINE 內開啟工作怪獸。',wfPublishedMiniUrl);}
+  catch(error){wfMiniBanner('目前無法開啟 LINE 服務，請從 LINE 重新開啟。',wfPublishedMiniUrl);render();}
  })();
 }
 document.addEventListener('click',async e=>{
@@ -4123,7 +4124,7 @@ function expireWorkforceQr(issued){
  }
 }
 if(app.qrToken)app.tab='qr';
-function qrUrl(token){return new URL('./?wqr='+encodeURIComponent(token),location.href).href;}
+function qrUrl(token){return wfEmployeeEntry({wqr:token,tab:'qr'});}
 async function drawWorkforceQr(issued){
  const root=$('wmQrGraphic');if(!root)return;
  root.textContent='';
@@ -4922,7 +4923,7 @@ function wfDepartmentModal(){
  ],'建立部門'));
 }
 function wfInvitationResult(result){
- const link=location.origin+location.pathname+'?invite='+encodeURIComponent(result.token);
+ const link=wfEmployeeEntry({invite:result.token});
  openModal('邀請已建立','<div class="org-invite-result"><div class="org-result-mark">✓</div><h3>已建立專屬員工邀請</h3>'+
  '<p>將下方連結傳給 <b>'+esc(result.email)+'</b>。員工註冊或登入、完成 Email 驗證後，就能加入這家公司。</p>'+
  '<label for="orgInviteLink">專屬邀請網址</label><input id="orgInviteLink" readonly value="'+esc(link)+'">'+
@@ -4996,8 +4997,11 @@ render=function(){
  }
 };
 // On invited links, remove bearer token from the visible address before accepting.
-(function initializeOrgInvite(){
- const url=new URL(location.href),token=url.searchParams.get('invite');
+function initializeOrgInvite(){
+ if(wfMiniMode&&!wfMiniClientReady)return;
+ const url=new URL(location.href),legacy=url.searchParams.get('legacy_invite');
+ if(legacy){url.searchParams.delete('legacy_invite');url.hash='invite='+encodeURIComponent(legacy);history.replaceState(null,'',url.pathname+url.search+url.hash);if(app.token)void acceptPendingInvite().catch(e=>banner(e.message,true));else showAuth();return;}
+ const token=url.searchParams.get('invite');
  if(!token)return;
  url.searchParams.delete('invite');
  history.replaceState(null,'',url.pathname+url.search+url.hash);
@@ -5006,13 +5010,14 @@ render=function(){
   call('/rest/v1/rpc/wm_org_accept_invite','POST',{p_token:token},app.token).then(v=>{
    sessionStorage.removeItem('wm_org_pending_invite');app.mode='real';app.tenantId=v.tenant_id;
    app.data=null;return reload(true);
-  }).then(()=>{setTab('org');banner('已成功加入企業');})
+  }).then(()=>{setTab(wfMiniMode?'overview':'org');banner('已成功加入企業');})
    .catch(e=>banner(e.message,true));
  }else{
   app.mode='real';app.data=null;app.tab='overview';
   setTimeout(()=>{render();showAuth();},120);
  }
-})();
+}
+initializeOrgInvite();
 
 
 /* Workforce account recovery (email reset).
@@ -5918,7 +5923,104 @@ document.addEventListener('click',async event=>{
  finally{app.archiveBusy=false;if(app.tab==='backup')render();}
 });
 
-/* Public product entry: feature links reuse the real tab router and authentication UI. */
+
+/* Separate product surfaces. Existing database authorizations remain unchanged. */
+function wfSurfaceTabs(){
+ const manages=app.mode==='demo'||(app.token&&app.data&&manager());
+ if(wfMiniMode){
+  if(!wfMiniClientReady)return new Set();
+  const daily=['overview','schedule','punch','requests','inbox','line','qr','reports','anomalies'];
+  if(manages)daily.push('approvals');
+  return new Set(daily);
+ }
+ if(wfAdminMode){
+  if(!manages)return new Set();
+  const setup=['overview','employees','org','schedule','requests','reports','settings','anomalies','qr','line','periods'];
+  if(app.mode==='real'&&['owner','hr'].includes(role()))setup.push('backup');
+  return new Set(setup);
+ }
+ return new Set(Object.keys(TABS));
+}
+const wfAdminPanelTitles={
+ schedule:new Set(['班型範本','門市最低人力需求','企業排班休息與工時規則','可排班時段提交截止時間']),
+ requests:new Set(['假別政策與生效版本']),
+ anomalies:new Set(['企業異常判定設定']),
+ qr:new Set(['門市 QR 打卡設定']),
+ line:new Set(['LINE 通知中心'])
+};
+const wfLineConfigurationPanels=new Set(['班型範本','門市最低人力需求','企業排班休息與工時規則','假別政策與生效版本','企業異常判定設定','門市 QR 打卡設定','LINE 通知中心']);
+const wfAdminNames={overview:'企業管理總覽',schedule:'排班設定',requests:'假別設定',anomalies:'出勤異常規則',qr:'QR 打卡設定',line:'LINE 通知管理'};
+const wfLineNames={overview:'工作總覽',schedule:'班表',punch:'出勤打卡',requests:'差勤申請',approvals:'審核中心',inbox:'通知',line:'LINE 帳號綁定',qr:'QR 打卡',reports:'工時紀錄',anomalies:'出勤異常'};
+function wfSurfaceMenu(){
+ const allowed=wfSurfaceTabs(),nav=$('nav');
+ for(const btn of nav.querySelectorAll('button[data-tab]')){
+  const tab=btn.dataset.tab;btn.hidden=!allowed.has(tab);
+  btn.classList.toggle('active',tab===app.tab);
+  const label=(wfMiniMode?wfLineNames:wfAdminNames)[tab]||TABS[tab]?.[0];
+  if(label&&!btn.dataset.surfaceNamed){for(const node of [...btn.childNodes])if(node.nodeType===3)node.remove();btn.insertBefore(document.createTextNode(' '+label+' '),btn.querySelector('i')||null);btn.dataset.surfaceNamed='1';}
+ }
+ for(const section of nav.querySelectorAll('.nav-section'))section.hidden=true;
+ const names=wfMiniMode?wfLineNames:wfAdminNames;
+ if(names[app.tab]){$('pageTitle').textContent=names[app.tab];$('pageName').textContent=names[app.tab];}
+}
+const wfSurfaceSetTab=setTab;
+setTab=function(tab){
+ if((wfMiniMode||wfAdminMode)&&!wfSurfaceTabs().has(tab))return;
+ return wfSurfaceSetTab(tab);
+};
+const wfSurfaceRender=render;
+render=function(){
+ if(!wfMiniMode&&!wfAdminMode)return wfSurfaceRender();
+ const tabs=wfSurfaceTabs();
+ if(tabs.size&&!tabs.has(app.tab))app.tab='overview';
+ if(wfMiniMode&&!wfMiniClientReady){
+  $('pageActions').innerHTML='';$('appContent').innerHTML='';$('authBtn').hidden=true;$('tenantPicker').hidden=true;$('refreshBtn').hidden=true;$('demoBanner').hidden=true;
+  $('overlay').hidden=true;wfSurfaceMenu();$('pageTitle').textContent='工作怪獸';$('pageDescription').textContent='請在 LINE 內使用。';return;
+ }
+ $('authBtn').hidden=false;$('refreshBtn').hidden=false;
+ wfSurfaceRender();
+ wfSurfaceMenu();
+ const main=$('appContent');
+ if(wfMiniMode&&!app.data&&app.token){$('pageActions').innerHTML='';main.innerHTML=panel('尚未加入企業','<p>請向企業管理者索取邀請連結。</p>');return;}
+ if(!app.data)return;
+ if(wfAdminMode&&!tabs.size){
+  $('pageActions').innerHTML='';$('pageTitle').textContent='員工請使用 LINE';$('pageDescription').textContent='此後台僅供企業管理者使用。';
+  main.innerHTML=panel('工作怪獸 LINE','<p>打卡、班表、請假及其他日常操作請在 LINE 完成。</p><a class="btn primary" href="'+wfPublishedMiniUrl+'">在 LINE 開啟工作怪獸</a>');return;
+ }
+ if(wfAdminMode&&app.tab==='overview'){
+  $('pageActions').innerHTML='';$('pageDescription').textContent='管理企業制度、組織與報表。';
+  main.innerHTML='<div class="cards">'+stat('在職員工',(app.data.members||[]).filter(m=>m.status==='active').length)+stat('門市',(app.data.branches||[]).length)+stat('部門',(app.data.departments||[]).length)+'</div>'+panel('企業管理','<p>從選單設定組織、員工、班型、排班規則、假別及打卡規則，或查閱報表。</p>');return;
+ }
+ if(wfAdminMode&&wfAdminPanelTitles[app.tab]){
+  const keep=[...main.querySelectorAll('.panel')].filter(p=>wfAdminPanelTitles[app.tab].has(p.querySelector('.section-title h2')?.textContent.trim()));
+  main.replaceChildren(...keep);$('pageActions').innerHTML='';
+  main.querySelectorAll('[data-action="copyWeek"]').forEach(b=>b.remove());
+  $('pageDescription').textContent=({schedule:'設定班型、人力需求與排班規則。',requests:'設定假別、審核層級及員工假期額度。',anomalies:'設定出勤異常判定與提醒規則。',qr:'設定門市 QR 打卡規則。',line:'查看企業 LINE 通知發送狀況。'})[app.tab];
+ }
+ if(wfMiniMode){
+  const own=(app.data.members||[]).find(m=>m.user_id===app.user?.id&&m.tenant_id===app.tenantId);
+  if(app.tab==='overview'&&!manager()){
+   const todayKey=today(),shifts=(app.data.shifts||[]).filter(x=>x.member_id===own?.id&&x.status==='published'&&taiDay(x.starts_at)===todayKey);
+   const pending=(app.data.requests||[]).filter(x=>x.member_id===own?.id&&x.status==='pending').length;
+   const punches=(app.data.punches||[]).filter(x=>x.member_id===own?.id);
+   $('pageActions').innerHTML=requestShortcutButtons();$('pageDescription').textContent='查看自己的班表、打卡及申請進度。';
+   main.innerHTML='<div class="cards">'+stat('今日班次',shifts.length)+stat('待審申請',pending)+'</div>'+panel('今日班表',table(['門市','時間'],shifts.map(x=>tr([esc(branch(x.branch_id)?.name||'—'),taiTime(x.starts_at)+'–'+taiTime(x.ends_at)]))))+panel('最近打卡',table(['時間','類型'],punches.slice(0,5).map(x=>tr([taiStamp(x.punched_at),esc(kind(x.kind))]))));return;
+  }
+  for(const p of main.querySelectorAll('.panel')){
+   const title=p.querySelector('.section-title h2')?.textContent.trim();
+   if(wfLineConfigurationPanels.has(title)){
+    if(title==='班型範本'){
+     const copy=p.querySelector('[data-action="copyWeek"]');if(copy&&manager())$('pageActions').appendChild(copy);
+    }
+    p.remove();
+   }
+  }
+  main.querySelectorAll('[data-wf-availability="cutoff"]').forEach(b=>b.remove());
+  if(!manager())for(const p of main.querySelectorAll('.panel'))if(p.querySelector('.section-title h2')?.textContent.includes('自動排班建議'))p.remove();
+ }
+};
+
+/* Separate admin entry and explicit authentication. */
 if(wfWebExplicit){
  const requested=wfWebQuery.get('tab');
  if(wfWebTrial&&requested&&Object.prototype.hasOwnProperty.call(TABS,requested))setTab(requested);

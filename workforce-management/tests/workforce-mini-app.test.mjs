@@ -115,3 +115,14 @@ test('Original authorization and GPS are preserved, with no fake LINE user injec
  assert.doesNotMatch(client,/line_sub\s*:\s*liff\.getProfile/);
  assert.match(setup,/不免除定位授權/);
 });
+
+test('Public marketing, enterprise administration and LINE are separate surfaces',()=>{
+ const admin=src('../admin/index.html');
+ assert.doesNotMatch(website,/id="appContent"|import\('\.\/app\.js'\)/);
+ assert.match(admin,/id="appContent"/);
+ assert.match(client,/function wfSurfaceTabs/);
+ assert.match(client,/wfMiniClientReady=liff\.isInClient\(\)&&liff\.isLoggedIn\(\)/);
+ assert.match(client,/function qrUrl\(token\)\{return wfEmployeeEntry/);
+ assert.match(client,/wfEmployeeEntry\(\{invite:result\.token\}\)/);
+ assert.match(client,/員工請使用 LINE/);
+});
