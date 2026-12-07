@@ -8,7 +8,7 @@ import {chromium} from 'playwright';
 const project='unapiwajmgqqtdkixaab';
 const api='https://'+project+'.supabase.co';
 const manage='https://api.supabase.com/v1/projects/'+project;
-const website='https://hub-google.github.io/LINE/workforce/?view=workspace';
+const website='https://hub-google.github.io/LINE/workforce/';
 const access=process.env.SUPABASE_ACCESS_TOKEN;
 if(!access)throw Error('Encrypted SUPABASE_ACCESS_TOKEN is required');
 const location=new URL('../auth-e2e-artifacts/',import.meta.url);
@@ -44,7 +44,7 @@ async function enter(user){
  const page=await context.newPage();
  page.on('dialog',d=>d.accept());
  await page.goto(website,{waitUntil:'domcontentloaded'});
- await page.locator('#authBtn').click();
+ await page.locator('#switchReal').click();
  const f=page.locator('#overlay form[data-form="auth"]');
  await f.locator('[name="email"]').fill(user.email);
  await f.locator('[name="password"]').fill(user.password);
@@ -66,7 +66,7 @@ async function apply(kind,tag,day){
  await form.locator('[name="starts_at"]').fill(day+'T18:00');
  await form.locator('[name="ends_at"]').fill(day+'T20:00');
  await form.locator('[name="reason"]').fill(tag);
- await screenshot(employeePage,'employee-submit-'+tag);
+ await screenshot(employeePage,'employee-submit-'+kind);
  await form.locator('button[type="submit"]').click();
  await form.waitFor({state:'hidden'});
  const results=await rows('wm_requests',users[0].token,'select=id,status,reason&tenant_id=eq.'+tenant+'&reason=eq.'+encodeURIComponent(tag));
@@ -78,21 +78,12 @@ async function decide(requestId,kind){
  await managerPage.locator('#nav [data-tab="approvals"]').click();
  const btn=managerPage.locator('#appContent [data-action="'+kind+'"][data-id="'+requestId+'"]');
  await btn.waitFor({state:'visible'});
- await btn.scrollIntoViewIfNeeded();
- await screenshot(managerPage,'manager-before-'+kind+'-'+requestId);
+ await screenshot(managerPage,'manager-before-'+kind);
  await btn.click();
- if(kind==='reject'){
-  const form=managerPage.locator('#overlay form[data-form="request_rejection"]');
-  await form.waitFor({state:'visible'});
-  await form.locator('[name="note"]').fill('E2E 測試駁回原因：請重新確認申請日期');
-  await screenshot(managerPage,'manager-rejection-confirmation-'+requestId);
-  await form.locator('button[type="submit"]').click();
-  await form.waitFor({state:'hidden'});
- }
  const wanted=kind==='approve'?'approved':'rejected';
  for(let i=0;i<18;i++){
   const data=await rows('wm_requests',users[0].token,'select=status&id=eq.'+requestId);
-  if(data[0]?.status===wanted){await screenshot(managerPage,'manager-after-'+kind+'-'+requestId);return wanted;}
+  if(data[0]?.status===wanted){await screenshot(managerPage,'manager-after-'+kind);return wanted;}
   await managerPage.waitForTimeout(350);
  }
  throw Error('Approval status not persisted');
@@ -173,14 +164,14 @@ try{
   assert.equal(await employeePage.locator('#appContent [data-action="approve"]').count(),0);
   await screenshot(employeePage,'03-employee-no-approval-controls');
  });
- let availabilityId,availabilityDay;
+ let availabilityId;
  await step('Employee submits unavailable preference; requires supervisor approval',async()=>{
   await employeePage.locator('#nav [data-tab="schedule"]').click();
   await employeePage.locator('#appContent [data-action="newAvailability"]').click();
   const form=employeePage.locator('#overlay form[data-form="availability"]');
   await form.waitFor({state:'visible'});
   assert.equal(await form.locator('[name="member_id"]').inputValue(),member);
-  const day=availabilityDay=new Date(Date.now()+40*86400000).toISOString().slice(0,10);
+  const day=new Date(Date.now()+40*86400000).toISOString().slice(0,10);
   await form.locator('[name="starts_at"]').fill(day+'T09:00');
   await form.locator('[name="ends_at"]').fill(day+'T18:00');
   await form.locator('[name="available"]').selectOption('false');
@@ -198,16 +189,9 @@ try{
    {p_availability:availabilityId,p_approved:true,p_note:'self'},header(publicKey,users[1].token),false);
   assert.ok(denied.status>=400);
   await managerPage.locator('#refreshBtn').click();
-  await managerPage.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步',null,{timeout:45000});
   await managerPage.locator('#nav [data-tab="schedule"]').click();
-  // The live queue now requires an explicit Taiwan date range, rather than a broad snapshot.
-  await managerPage.locator('#pendingAvailabilityFrom').fill(availabilityDay);
-  await managerPage.locator('#pendingAvailabilityThrough').fill(availabilityDay);
-  await managerPage.locator('#appContent [data-wf-availability="lookup"]').click();
   const button=managerPage.locator('#appContent [data-wf-availability="review"][data-ok="true"][data-id="'+availabilityId+'"]');
   await button.waitFor({state:'visible'});
-  await button.scrollIntoViewIfNeeded();
-  await screenshot(managerPage,'08a-availability-pending');
   await button.click();
   const form=managerPage.locator('#overlay form[data-form="wf_availability_review"]');
   await form.locator('[name="p_note"]').fill('主管核准排休');
