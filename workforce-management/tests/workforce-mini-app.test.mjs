@@ -42,9 +42,9 @@ test('Cloudflare Work /mini/ is recognized as MINI and chooses Published, while 
   ['https://hub-google.github.io/Work/',false,'developing'],
   ['https://hub-google.github.io/Work/mini/',true,'developing'],
   ['https://hub-google.github.io/Work/mini/?line_env=published',true,'published'],
-  ['https://hub-google.github.io/LINE/workforce/?mini=1',true,'developing'],
-  ['https://hub-google.github.io/LINE/workforce-mini/?line_env=review',true,'review'],
-  ['https://hub-google.github.io/LINE/workforce-mini/?line_env=published',true,'published'],
+  ['https://hub-google.github.io/LINE/workforce/?mini=1',false,'developing'],
+  ['https://hub-google.github.io/LINE/workforce-mini/?line_env=review',false,'review'],
+  ['https://hub-google.github.io/LINE/workforce-mini/?line_env=published',false,'published'],
   ['https://example.com/LINE/workforce/?mini=1',false,'developing'],
  ]){
   const location=new URL(url);

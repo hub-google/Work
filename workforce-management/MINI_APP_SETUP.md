@@ -75,8 +75,8 @@ LINE Console 的 Review 和 Published 設定是否立即生效，依認證狀態
 - 工作怪獸專用 OA：`@415aaykm`，Messaging API Channel ID `2012650797`；[加入好友或開啟聊天室](https://line.me/R/ti/p/%40415aaykm)。
 - 官方 API 已回讀確認員工版及主管版各六格的 Published 圖文選單與 PNG 圖片（SHA-256 一致），員工版為預設選單。主管個人選單於已驗證 LINE 身分及有效企業角色後同步。
 - 員工版：`richmenu-14ff2b2a13cc0e5fd472e5d8b0509192`；主管版：`richmenu-914b1cf0e36e262a255be9273c3a3f91`。
-- **LINE Console 尚未完成搬家**：官方 MINI App 公開入口 HTTP 200，但實際 Endpoint 仍是舊 `/LINE/workforce/` 或 `/LINE/workforce-mini/`；Published 舊端點 HTTP 404。不得把 LINE 公開入口回應 200 認成實機操作成功。
-- [LINE Developers Console](https://developers.line.biz/console/) → 工作怪獸 MINI App → Web app settings → Endpoint URL，三個環境應改為：
+- **LINE Console 已完成搬家**：2026-12-07 已從 LINE 官方入口回讀 Developing、Review、Published 三個環境，全部 HTTP 200 且實際 Endpoint 均為 `/Work/mini/`，含對應 `line_env` 與 LIFF 路由參數。這項檢查不等於手機實機操作成功。
+- [LINE Developers Console](https://developers.line.biz/console/) → 工作怪獸 MINI App → Web app settings → Endpoint URL，三個環境已設定為：
 
 | 環境 | Endpoint URL |
 |---|---|
@@ -86,10 +86,6 @@ LINE Console 的 Review 和 Published 設定是否立即生效，依認證狀態
 
 - 不復原舊 LINE 專案網站、不改 release、不使用其他 OA 憑證。新 Work Pages 真實 Chromium 驗收通過；LINE 手機內首次登入、GPS、請假、主管審核仍須在端點更新後驗收。未聲稱手機實機通過。
 
-## 2026-12-07 已登記端點相容入口
+## 2026-12-07 搬遷完成
 
-LINE Developers 仍指向舊端點，現有憑證無法修改管理設定。為恢復 LINE 入口且不搬回舊專案，舊 gh-pages 僅保留兩個無業務邏輯的 HTML 載入入口：
-- /LINE/workforce/?mini=1（Developing）
-- /LINE/workforce-mini/?line_env=review 或 published（Review / Published）
-
-兩入口直接讀取 Work/mini/ 的當前 HTML，所有 JS、CSS、資料與驗證均由 Work 維護。保留原始 document URL、query、hash 供 LIFF 初始化與二次導向，不以一般網頁跳轉破壞 LINE 登入。不得在舊 repo 複製或維護工作怪獸業務程式。Console 端點正式更新並驗收後即可移除相容入口。
+LINE Developers 三個 Endpoint 已直接指向 Work；舊 LINE gh-pages 的兩個暫時相容入口已移除，工作怪獸僅由 Work 維護。

@@ -40,7 +40,7 @@ function wfClearAuth(){
 }
 
 // The LINE MINI App has its own independently deployed page; the original /workforce/ is always a normal website.
-const wfMiniMode=/(?:^|\/)(?:workforce-mini|mini)(?:\/|\/index\.html)?$/.test(location.pathname)||(/^\/LINE\/workforce\/(?:index\.html)?$/.test(location.pathname)&&location.hostname==='hub-google.github.io');
+const wfMiniMode=/(?:^|\/)mini(?:\/|\/index\.html)?$/.test(location.pathname);
 const wfAdminMode=/(?:^|\/)admin(?:\/|\/index\.html)?$/.test(location.pathname);
 const wfWebQuery=new URLSearchParams(location.search);
 const wfWebView=wfMiniMode?'':(wfWebQuery.get('view')||(wfAdminMode?'workspace':''));
