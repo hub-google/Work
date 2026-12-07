@@ -30,6 +30,7 @@ jobs:
           node cf-pages-build.mjs
           test -s dist/index.html
           test -s dist/mini/index.html
+          test -s dist/employee/index.html
           printf '%s\n' "$GITHUB_SHA" > dist/build.txt
           touch dist/.nojekyll
       - name: 產出 LINE 聊天室圖文選單圖片

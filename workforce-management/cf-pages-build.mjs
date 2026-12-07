@@ -10,6 +10,7 @@ await rm(out,{recursive:true,force:true});
 await mkdir(path.join(out,"vendor"),{recursive:true});
 await mkdir(path.join(out,"mini","vendor"),{recursive:true});
 await mkdir(path.join(out,"admin","vendor"),{recursive:true});
+await mkdir(path.join(out,"employee","vendor"),{recursive:true});
 const common=["app.js","swap-sync.js","style.css"];
 for(const file of ["index.html","style.css"])await copyFile(path.join(root,file),path.join(out,file));
 for(const file of common)await copyFile(path.join(root,file),path.join(out,"admin",file));
@@ -17,7 +18,10 @@ await copyFile(path.join(root,"admin","index.html"),path.join(out,"admin","index
 for(const file of common)await copyFile(path.join(root,file),path.join(out,"mini",file));
 await copyFile(path.join(root,"mini","index.html"),path.join(out,"mini","index.html"));
 await copyFile(path.join(root,"mini","mini.css"),path.join(out,"mini","mini.css"));
-for(const sub of ["admin/","mini/"]){
+for(const file of common)await copyFile(path.join(root,file),path.join(out,"employee",file));
+await copyFile(path.join(root,"employee","index.html"),path.join(out,"employee","index.html"));
+await copyFile(path.join(root,"mini","mini.css"),path.join(out,"employee","mini.css"));
+for(const sub of ["admin/","mini/","employee/"]){
   for(const file of ["qrcode.min.js","QR-CODE-LICENSE"]){
     await copyFile(path.join(root,"vendor",file),path.join(out,sub,"vendor",file));
   }

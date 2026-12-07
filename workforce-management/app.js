@@ -40,7 +40,8 @@ function wfClearAuth(){
 }
 
 // The LINE MINI App has its own independently deployed page; the original /workforce/ is always a normal website.
-const wfMiniMode=/(?:^|\/)mini(?:\/|\/index\.html)?$/.test(location.pathname);
+const wfMiniMode=/(?:^|\/)(?:mini|employee)(?:\/|\/index\.html)?$/.test(location.pathname);
+const wfEmployeeMode=/(?:^|\/)employee(?:\/|\/index\.html)?$/.test(location.pathname);
 const wfAdminMode=/(?:^|\/)admin(?:\/|\/index\.html)?$/.test(location.pathname);
 const wfWebQuery=new URLSearchParams(location.search);
 const wfWebView=wfMiniMode?'':(wfWebQuery.get('view')||(wfAdminMode?'workspace':''));
@@ -60,10 +61,11 @@ const wfMiniEnvironmentNames={developing:'開發測試',review:'送審測試',pu
 // OA rich-menu deep links are deliberately read only after liff.init() resolves.
 // LINE temporarily stores link parameters in liff.state during initialization.
 const wfMiniMenuTabs=new Set(['punch','schedule','requests','approvals','inbox','overview','qr','line','anomalies','reports']);
-let wfMiniClientReady=false;
+// Normal HTTPS employee portal never requires LINE or LIFF to start.
+let wfMiniClientReady=wfEmployeeMode;
 const wfPublishedMiniUrl='https://miniapp.line.me/2012649406-KzlLEZT6/';
 const wfOfficialAccountUrl='https://line.me/R/ti/p/%40415aaykm';
-function wfEmployeeEntry(params={}){const u=new URL(wfPublishedMiniUrl);for(const [k,v] of Object.entries(params))u.searchParams.set(k,v);return u.href;}
+function wfEmployeeEntry(params={}){const u=new URL('../employee/',location.href);for(const [k,v] of Object.entries(params))u.searchParams.set(k,v);return u.href;}
 function wfMiniOpenRequestedTab(){
  if(!wfMiniMode)return;
  const target=new URLSearchParams(location.search).get('tab');
@@ -818,7 +820,7 @@ function settings(){
 }
 function noTenant(){
  heading();
- $('appContent').innerHTML='<div class="panel"><h2>'+(wfMiniMode?'工作怪獸 LINE 員工入口':'歡迎使用工作怪獸')+'</h2><p class="muted">'+(app.token?'你尚未加入企業，可以建立自己的企業，或請管理者邀請你加入。':wfMiniMode?'請先登入企業帳號，才能使用員工功能。':'請登入企業帳號，或使用公開試用版直接體驗。')+'</p><button class="btn primary" data-action="'+(app.token?'createTenant':'login')+'">'+(app.token?'建立企業':'企業登入')+'</button> '+(wfMiniMode?'':'<button class="btn" data-action="demoMode">免費試用</button>')+'</div>';
+ $('appContent').innerHTML='<div class="panel"><h2>'+(wfMiniMode?'工作怪獸員工入口':'歡迎使用工作怪獸')+'</h2><p class="muted">'+(app.token?'你尚未加入企業，可以建立自己的企業，或請管理者邀請你加入。':wfMiniMode?'請先登入企業帳號，才能使用員工功能。':'請登入企業帳號，或使用公開試用版直接體驗。')+'</p><button class="btn primary" data-action="'+(app.token?'createTenant':'login')+'">'+(app.token?'建立企業':'企業登入')+'</button> '+(wfMiniMode?'':'<button class="btn" data-action="demoMode">免費試用</button>')+'</div>';
 }
 function render(){
  // A print sheet is valid only for the view that produced it.
@@ -3937,7 +3939,7 @@ render=function(){
  const cfg=app.lineConfig||{};
  const delivery=app.lineDelivery;
  const activeMiniConfig=cfg.miniEnvironments?.[wfMiniEnvironment];
- const activeLiffId=wfMiniMode?activeMiniConfig?.liffId:cfg.liffId;
+ const activeLiffId=wfMiniMode&&!wfEmployeeMode?activeMiniConfig?.liffId:cfg.liffId;
  const linkInfo=app.mode==='demo'
   ?'<div class="notice">登入企業帳號後即可綁定 LINE 並接收通知。</div>'
   :!app.token?'<div class="notice">請先登入企業帳號。</div>'
@@ -3989,7 +3991,7 @@ function wfMiniBanner(message,link=''){
  const btn=$('wfMiniOpen');if(btn){btn.hidden=!link;if(link)btn.href=link;}
 }
 async function initializeWFMini(){
- if(!wfMiniMode)return null;
+ if(!wfMiniMode||wfEmployeeMode)return null;
  if(wfMiniInitPromise)return wfMiniInitPromise;
  wfMiniInitPromise=(async()=>{
   const config=await lineEndpoint();
@@ -4011,20 +4013,20 @@ async function initializeWFMini(){
 async function connectWorkforceLine(){
  if(app.mode!=='real'||!app.token)throw Error('請先登入企業帳號');
  const config=await lineEndpoint();
- const selectedId=wfMiniMode?config.miniEnvironments?.[wfMiniEnvironment]?.liffId:config.liffId;
+ const selectedId=wfMiniMode&&!wfEmployeeMode?config.miniEnvironments?.[wfMiniEnvironment]?.liffId:config.liffId;
  if(!selectedId)throw Error(wfMiniMode?'尚未設定 WF MINI App LIFF ID':'平台尚未提供此人資入口的 LIFF ID');
- const liff=wfMiniMode?await initializeWFMini():await loadLineSdk();
+ const liff=wfMiniMode&&!wfEmployeeMode?await initializeWFMini():await loadLineSdk();
  if(!liff)throw Error('LINE SDK 初始化失敗');
- if(!wfMiniMode)await liff.init({liffId:selectedId});
- if(!liff.isLoggedIn()){if(wfMiniMode)throw Error('請從 LINE 開啟工作怪獸');liff.login({redirectUri:location.href});return;}
+ if(!wfMiniMode||wfEmployeeMode)await liff.init({liffId:selectedId});
+ if(!liff.isLoggedIn()){if(wfMiniMode&&!wfEmployeeMode)throw Error('請從 LINE 開啟工作怪獸');liff.login({redirectUri:location.href});return;}
  const idToken=liff.getIDToken();
  if(!idToken)throw Error('LINE 尚未授權 openid 身分，請重新授權');
  // The edge function independently verifies the LINE token and current Supabase employee membership.
  const result=await lineEndpoint({action:'bind',tenant_id:app.tenantId,id_token:idToken,
-  channel_type:wfMiniMode?'mini':'login',channel_env:wfMiniMode?wfMiniEnvironment:null});
+  channel_type:wfMiniMode&&!wfEmployeeMode?'mini':'login',channel_env:wfMiniMode&&!wfEmployeeMode?wfMiniEnvironment:null});
  if(result.linked){wfMiniMenuContext='';banner('LINE 身分驗證與員工綁定完成');await refreshLineStatus();if(wfMiniMode)void wfSyncMiniMenu();}
 }
-if(wfMiniMode){
+if(wfMiniMode&&!wfEmployeeMode){
  wfMiniBanner('正在開啟工作怪獸…',wfPublishedMiniUrl);
  void (async()=>{
   try{await initializeWFMini();if(wfMiniClientReady)$('wfMiniBanner').hidden=true;else wfMiniBanner('請在 LINE 內開啟工作怪獸。',wfPublishedMiniUrl);}
@@ -4189,9 +4191,9 @@ function qrPage(){
  const branches=app.data?.branches||[];
  const issued=currentWorkforceQr();
  let html=panel('員工掃描後打卡',
-  '<p class="muted">請使用相機掃描門市 QR 碼，登入後即可打卡。QR 碼會定期更新。</p>'+
+  '<p class="muted">門市若啟用專用打卡連結，點擊連結或掃描 QR 碼後即可登入打卡。連結會定期更新。</p>'+
   '<input type="hidden" id="wmQrToken" value="'+esc(app.qrToken)+'">'+
-  (app.qrToken?'<p>已掃描門市 QR 碼，請選擇打卡類型。</p>':'<p class="notice">請先掃描門市 QR 碼，再選擇打卡類型。</p>')+
+  (app.qrToken?'<p>已開啟門市打卡連結，請選擇打卡類型。</p>':'<p class="notice">請先開啟門市提供的打卡連結，或使用一般出勤打卡。</p>')+
   '<div class="flex">'+['IN','OUT','BREAK_START','BREAK_END'].map(k=>
    '<button class="btn" data-qr-action="clock" data-kind="'+k+'" '+(!app.qrToken?'disabled':'')+'>'+esc(kind(k))+'</button>').join('')+'</div>'+
   '<div class="notice">若門市要求定位，掃描 QR 碼後仍可能需要開啟定位。</div>');
@@ -5964,7 +5966,7 @@ document.addEventListener('click',async event=>{
 /* Separate product surfaces. Existing database authorizations remain unchanged. */
 let wfMiniMenuContext='';
 async function wfSyncMiniMenu(){
- if(!wfMiniMode||!wfMiniClientReady||wfMiniEnvironment!=='published'||!app.token||!app.data||!window.liff)return;
+ if(!wfMiniMode||wfEmployeeMode||!wfMiniClientReady||wfMiniEnvironment!=='published'||!app.token||!app.data||!window.liff)return;
  const key=wfWorkspaceScope()+'|'+role();
  if(wfMiniMenuContext===key)return;
  const token=window.liff.getIDToken();if(!token)return;
@@ -6035,8 +6037,8 @@ render=function(){
  if(wfMiniMode&&!app.data&&app.token&&!app.busy){$('pageActions').innerHTML='';main.innerHTML=panel('尚未加入企業','<p>請向企業管理者索取邀請連結。</p>');return;}
  if(!app.data)return;
  if(wfAdminMode&&!tabs.size){
-  $('pageActions').innerHTML='';$('pageTitle').textContent='員工請使用 LINE';$('pageDescription').textContent='此後台僅供企業管理者使用。';
-  main.innerHTML=panel('工作怪獸 LINE','<p>打卡、班表、請假及其他日常操作請在 LINE 完成。</p><a class="btn primary" href="'+wfOfficialAccountUrl+'">開啟工作怪獸 LINE 聊天室</a>');return;
+  $('pageActions').innerHTML='';$('pageTitle').textContent='員工請使用工作入口';$('pageDescription').textContent='此後台僅供企業管理者使用。';
+  main.innerHTML=panel('工作怪獸員工入口','<p>打卡、班表、請假及其他日常操作請使用獨立工作入口。</p><a class="btn primary" href="'+wfEmployeeEntry()+'">開啟員工工作入口</a>');return;
  }
  if(wfAdminMode&&app.tab==='overview'){
   $('pageActions').innerHTML='';$('pageDescription').textContent='管理企業制度、組織與報表。';
@@ -6081,6 +6083,9 @@ render=function(){
   if(!manager())for(const p of main.querySelectorAll('.panel'))if(p.querySelector('.section-title h2')?.textContent.includes('自動排班建議'))p.remove();
  }
 };
+
+// Direct desktop/mobile employee links are parsed without LINE SDK or QR requirements.
+if(wfEmployeeMode){wfMiniOpenRequestedTab();if(!app.token&&!sessionStorage.getItem('wm_org_pending_invite')&&!location.hash.includes('invite='))showAuth();}
 
 /* Separate admin entry and explicit authentication. */
 if(wfWebExplicit){

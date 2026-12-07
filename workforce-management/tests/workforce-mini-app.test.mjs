@@ -14,7 +14,7 @@ const workflow=src('../../.github/workflows/line-workforce-pages.yml');
 
 test('Work /Work/ remains standard website, MINI has separate static entry and style',()=>{
  assert.doesNotThrow(()=>new vm.Script(client));
- assert.match(client,/workforce-mini/);
+ assert.match(client,/const wfEmployeeMode=/);
  assert.match(client,/location\.pathname/);
  assert.doesNotMatch(client,/get\('mini'\)==='1'/);
  assert.doesNotMatch(website,/id="wfMiniBanner"/);
@@ -42,6 +42,7 @@ test('Cloudflare Work /mini/ is recognized as MINI and chooses Published, while 
   ['https://hub-google.github.io/Work/',false,'developing'],
   ['https://hub-google.github.io/Work/mini/',true,'developing'],
   ['https://hub-google.github.io/Work/mini/?line_env=published',true,'published'],
+  ['https://hub-google.github.io/Work/employee/?tab=punch',true,'developing'],
   ['https://hub-google.github.io/LINE/workforce/?mini=1',false,'developing'],
   ['https://hub-google.github.io/LINE/workforce-mini/?line_env=review',false,'review'],
   ['https://hub-google.github.io/LINE/workforce-mini/?line_env=published',false,'published'],
@@ -98,8 +99,8 @@ test('MINI uses the same Supabase tenancy, separate LINE context, no public demo
  assert.match(client,/if\(wfMiniMode&&!app\.token\)\{app\.mode='real'/);
  assert.match(client,/app\.mode=wfMiniMode\?'real':'demo'/);
  assert.match(client,/wfMiniMode\?'':'<button class="btn" data-action="demoMode"/);
- assert.match(client,/channel_env:wfMiniMode\?wfMiniEnvironment:null/);
- assert.match(client,/const selectedId=wfMiniMode\?config\.miniEnvironments/);
+ assert.match(client,/channel_env:wfMiniMode&&!wfEmployeeMode\?wfMiniEnvironment:null/);
+ assert.match(client,/const selectedId=wfMiniMode&&!wfEmployeeMode\?config\.miniEnvironments/);
  assert.match(client,/liff\.init\(\{liffId:selected\.liffId,withLoginOnExternalBrowser:false\}\)/);
 });
 test('Each environment uses correct LIFF ID with server-side LINE audience verification',()=>{
@@ -128,7 +129,7 @@ test('Public marketing, enterprise administration and LINE are separate surfaces
  assert.match(client,/wfMiniClientReady=liff\.isInClient\(\)&&liff\.isLoggedIn\(\)/);
  assert.match(client,/function qrUrl\(token\)\{return wfEmployeeEntry/);
  assert.match(client,/wfEmployeeEntry\(\{invite:result\.token\}\)/);
- assert.match(client,/員工請使用 LINE/);
+ assert.match(client,/員工請使用工作入口/);
 });
 
 test('Role menus only link to a verified member and do not grant permission',()=>{
@@ -139,8 +140,11 @@ test('Role menus only link to a verified member and do not grant permission',()=
  assert.match(client,/miniRequestedSection==='swap'/);
 });
 
-test('Marketing directs staff to verified official account while invites and QR retain MINI routes',()=>{
- assert.ok(website.includes('href="https://line.me/R/ti/p/%40415aaykm"'));
+test('Marketing directs staff to ordinary HTTPS employee portal, without MINI or QR requirements',()=>{
+ assert.ok(website.includes('href="./employee/"'));
+ assert.ok(client.includes("new URL('../employee/',location.href)"));
+ assert.match(client,/let wfMiniClientReady=wfEmployeeMode/);
+ assert.match(src('../employee/index.html'),/員工工作入口/);
  assert.ok(client.includes("const wfOfficialAccountUrl='https://line.me/R/ti/p/%40415aaykm'"));
  assert.match(client,/function wfEmployeeEntry\(params=\{\}\)/);
 });

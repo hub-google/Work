@@ -76,3 +76,7 @@
 ## 2026-12-07 搬遷完成
 
 LINE Developers 三個 Endpoint 已直接指向 Work；舊 LINE gh-pages 的兩個暫時相容入口已移除，工作怪獸僅由 Work 維護。
+
+## 2026-12-07 電腦版直接連結（最新入口策略）
+
+員工主要入口為 https://hub-google.github.io/Work/employee/ ，可從電腦或手機直接開啟，不要求 LINE MINI App、QR Code 或 LINE 身分驗證。員工邀請及門市打卡連結亦改為普通 HTTPS；門市 QR 僅選用，不取消原企業定位或權限政策。原 MINI App 保留為既有連結相容入口，不再是員工主入口。LINE 電腦版不支援官方喚起聊天室 URL scheme 或圖文選單；一般連結在瀏覽器操作，LINE 通知功能保留。
