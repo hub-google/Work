@@ -15,7 +15,7 @@ function fixture(){
   detailFrom:{value:'2026-12-01'},detailTo:{value:'2026-12-04'}};
  let resolvePage,calls=0;
  const ctx=vm.createContext({
-  app,URLSearchParams,$:id=>dom[id],wfAuthGeneration:0,manager:()=>true,person:()=>null,
+  app,URLSearchParams,$:id=>dom[id],wfAuthGeneration:0,wfAdminMode:false,manager:()=>true,person:()=>null,
   clearWorkforceQr:()=>{},closeModal:()=>{},reload:async()=>{},render:()=>{},
   dayAdd:(day,n)=>{const d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);},
   query:async()=>{calls++;return new Promise(r=>{resolvePage=r;});}
@@ -98,7 +98,7 @@ test('unavailable report selection stays distinct from all and prevents a broade
 });
 
 const reportTenant='fixture-a';
-function filteredReport({manager=true,respond,fields={}}){
+function filteredReport({manager=true,admin=false,respond,fields={}}){
  const app={mode:'real',tenantId:reportTenant,user:{id:'fixture-a-user'},data:{members:[],leavePolicies:[
   {id:'old-policy',leave_kind:'annual',label:'原版特休'}]}};
  const dom=Object.fromEntries(Object.entries({
@@ -107,7 +107,7 @@ function filteredReport({manager=true,respond,fields={}}){
  }).map(([k,value])=>[k,{value}]));
  const calls=[],csv=[],workbooks=[],names=[];
  const ctx=vm.createContext({
-  app,URLSearchParams,TextEncoder,$:id=>dom[id],wfAuthGeneration:0,manager:()=>manager,person:()=>null,
+  app,URLSearchParams,TextEncoder,$:id=>dom[id],wfAuthGeneration:0,wfAdminMode:admin,manager:()=>manager,person:()=>null,
   kind:id=>id==='annual'?'新版特休':id,taiStamp:String,
   taiDay:t=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(t)),render:()=>{},
   dayAdd:(day,n)=>{const d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);},
@@ -311,6 +311,22 @@ test('planned-only, observed-only, and padded-edge open or invalid breaks never 
  assert.deepEqual([r.plannedMinutes,r.observedMinutes,r.deltaMinutes,r.comparisonStatus],[null,null,null,'原始打卡不完整']);
  r=row(overnightRaw.concat(raw('unfinished-earlier','IN','2026-12-03T09:00:00+08:00')),[overnightPlan]);
  assert.equal(r.observedMinutes,null,'a correctly paired interval must not hide an incomplete session on the same day');
+});
+
+test('enterprise paired details keep invalid break minutes blank without poisoning a different valid session',async()=>{
+ const f=filteredReport({admin:true,fields:{detailMode:'punch'},respond:table=>table==='wm_members'?[staff]:[
+  raw('bad-in','IN','2026-12-03T09:00:00+08:00'),raw('bad-break','BREAK_START','2026-12-03T10:00:00+08:00'),
+  raw('bad-out','OUT','2026-12-03T11:00:00+08:00'),raw('valid-in','IN','2026-12-03T22:00:00+08:00'),
+  raw('valid-out','OUT','2026-12-03T18:00:00Z')
+ ]});
+ await f.ctx.runAttendanceDetail();
+ const rows=f.ctx.wfCurrentAttendanceDetail().rows;
+ assert.equal(rows.length,2);
+ assert.equal(rows[0].incomplete,true);assert.equal(rows[0].workMinutes,null);
+ assert.equal(rows[1].incomplete,false);assert.equal(rows[1].workMinutes,240);
+ f.ctx.reportDownload();
+ assert.match(f.csv[0],/,"","未完成"\r?\n/);
+ assert.match(f.csv[0],/,"240","已配對"$/);
 });
 
 test('reconciliation detects preceding-day plan conflicts and never displays the preceding day as current',()=>{

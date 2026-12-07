@@ -7,6 +7,7 @@ const readRpcs=new Set(['wm_list_leave_cancellations','wm_get_availability_polic
  'wm_list_leave_amendments','wm_staff_wages','wm_leave_balances','wm_request_step_status']);
 const month='2070-01';
 const leaveVersionDay='2069-11-15';
+const pairedPunchDay='2068-03-03';
 
 function dateShift(days){
  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
@@ -18,7 +19,7 @@ const waitEnabled=(p,selector)=>p.waitForFunction(s=>document.querySelector(s)?.
 
 async function readonlyRoute(context,company,forward){
  const blocked=[];
- const observed={quota:[],month:0,scheduleRule:null,leavePolicy:[]};
+ const observed={quota:[],month:0,scheduleRule:null,leavePolicy:[],pairedPunches:0};
  // Do not forward workflow data reads until the authenticated tenant list proves
  // this account is isolated to the named QA enterprise.
  const tenantResult=context.waitForEvent('response',response=>{
@@ -87,6 +88,20 @@ async function readonlyRoute(context,company,forward){
     const rows=day===leaveVersionDay?[{tenant_id:tenant,leave_kind:'annual',effective_from:leaveVersionDay,
      label:'模擬週年特休版本',yearly_basis:'anniversary',balance_required:false,carryover_hours:7.25,
      approval_levels:3,requires_document:true,is_active:false}]:[];
+    return route.fulfill({headers:{'access-control-allow-origin':pages},json:rows});
+   }
+   if(path==='/rest/v1/wm_punches'&&m==='GET'&&u.searchParams.get('punched_at')==='gte.2068-03-01T16:00:00.000Z'){
+    const tenant=await verifiedTenant(),q=u.searchParams;
+    assert.equal(q.get('tenant_id'),'eq.'+tenant);
+    assert.equal(q.get('order'),'punched_at.asc,id.asc');
+    assert.equal(q.get('offset'),'0');
+    assert.deepEqual(q.getAll('punched_at'),['gte.2068-03-01T16:00:00.000Z','lt.2068-03-04T16:00:00.000Z']);
+    const member=q.get('member_id')?.match(/^in\.\(([a-f0-9-]{36})\)$/i)?.[1];
+    assert.ok(member,'Simulate punches for exactly one selected fixed-QA member');
+    observed.pairedPunches++;
+    const rows=[['IN','09'],['BREAK_START','11'],['OUT','17']].map(([kind,hour],index)=>({
+     id:'8fa00000-0000-4000-8000-00000000000'+(index+1),tenant_id:tenant,member_id:member,kind,
+     punched_at:pairedPunchDay+'T'+hour+':00:00+08:00'}));
     return route.fulfill({headers:{'access-control-allow-origin':pages},json:rows});
    }
    if(path==='/rest/v1/wm_attendance_anomalies'&&['GET','HEAD'].includes(m)){
@@ -335,6 +350,27 @@ export async function runAdminFeatureAcceptance({browser,account,company,foreign
    assert.ok(guard.observed.leavePolicy.includes(leaveVersionDay));
    await shot('18-admin-simulated-leave-policy-version',{target:ruleForm,mask:[ruleForm.locator('#leave_kind')]});
    await ruleForm.getByRole('button',{name:'取消'}).click();
+  });
+  await check('企業出勤明細：休息結束缺卡不計工時（模擬資料，唯讀）',async()=>{
+   await nav(p,'reports');
+   await p.locator('#detailMode').selectOption('punch');
+   await p.locator('#detailFrom').fill(pairedPunchDay);
+   await p.locator('#detailTo').fill(pairedPunchDay);
+   const member=p.locator('#detailMember');
+   await member.selectOption({index:1});
+   await p.locator('[data-extra="runAttendanceDetail"]').click();
+   const result=p.locator('#detailResultRows'),cells=result.locator('tbody tr td');
+   await result.getByText('未完成',{exact:true}).waitFor();
+   assert.deepEqual((await cells.allTextContents()).slice(-2),['—','未完成']);
+   assert.equal(guard.observed.pairedPunches,1);
+   const downloading=p.waitForEvent('download');
+   await p.locator('[data-extra="exportAttendanceDetail"]').click();
+   const file=await downloading;
+   try{
+    assert.equal(file.suggestedFilename(),'workforce-attendance-'+pairedPunchDay+'-'+pairedPunchDay+'.csv');
+    assert.match((await readFile(await file.path(),'utf8')).split(/\r?\n/).at(-1),/,"","未完成"$/);
+   }finally{await file.delete();}
+   await shot('19-admin-simulated-missing-break-detail',{target:result,mask:[result.locator('tbody tr td:nth-child(-n+3)')]});
   });
   assert.deepEqual(guard.blocked,[],'Unexpected request blocked by the read-only QA browser');
  }finally{await context.close();}
