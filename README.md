@@ -1,17 +1,18 @@
 # 工作怪獸 Work Monster
 
 - GitHub Pages：https://hub-google.github.io/Work/
-- MINI App：https://hub-google.github.io/Work/mini/
-- 原始來源：hub-google/LINE @ b76d3fbd1b315e5e92e2cf82afcbe3701c630ff0
-- main：開發與 GitHub Pages。暫不發布 MonsterPort。
-- 既有 Supabase 專案、資料表、Auth、LINE OA 後端不重新建立或搬動。正式功能測試使用原有獨立 QA 企業帳號。
-- 原始部署定義保存在 migration-reference/；需要新 repo 專用 Secrets 的手動流程另行配置，不能直接轉移舊 repo 的 Secrets。
+- 試用版：https://hub-google.github.io/Work/?view=trial
+- MINI App 網頁：https://hub-google.github.io/Work/mini/
+- main：開發與 GitHub Pages。MonsterPort 暫不發布。
+- 既有 Supabase 資料庫、Auth、LINE OA 後端保留，不重新建置。
 - [專案說明](workforce-management/README.md)
 
-## 搬移狀態（2026-12-07）
+## 搬移驗收（2026-12-07）
 
-- 原始 121 個專案檔案及 10 個腳本／部署定義已完整匯入。原始專案目錄 tree SHA：77d3b12d675bd296dcfc671c2b3ec34c3f564778。
-- [首次部署](https://github.com/hub-google/Work/actions/runs/47759777981) 建置與核心程式測試成功，Pages 啟用失敗：GitHub 預設 token 不可建立新 Pages 站點（Resource not accessible by integration）。
-- 管理員需在 [Settings → Pages](https://github.com/hub-google/Work/settings/pages) 將 Source 選為 GitHub Actions，然後重新執行部署。正式站及原資料庫未變更。
-- 新 Pages 的真實瀏覽器驗收成功前，保留 LINE 原始專案及舊 Pages。若 LINE Developers 的 Developing / Review 仍指向舊 Pages，應先更新 Endpoint URL，避免 LINE MINI App 中斷。
-- LINE OA 後端、Auth 網域及圖文選單流程僅手動執行；舊 repo 的加密 Secrets 無法直接複製，需在 Work repo 設定相同用途的 Secrets（SUPABASE_ACCESS_TOKEN、WORK_LINE_MESSAGING_CHANNEL_ID、WORK_LINE_MESSAGING_CHANNEL_SECRET、WORK_LINE_MESSAGING_ACCESS_TOKEN）。未經使用者要求不得發布 MonsterPort 或重新部署資料庫。
+- LINE 原始 main 的 121 個專案檔案及 10 個專用腳本／部署定義已匯入。原始專案 tree SHA：77d3b12d675bd296dcfc671c2b3ec34c3f564778。
+- 新站 [部署與固定帳號真實 Chromium 驗收](https://github.com/hub-google/Work/actions/runs/47759777981) 全部成功；[截圖及結果](https://github.com/hub-google/Work/actions/runs/47759777981/artifacts/16033054216)。
+- 原 LINE release 的 108 個專案檔案已完整保存在 archive/line-release-20261207 分支（不部署）。
+- LINE 的 main、release 與 gh-pages 已刪除工作怪獸專屬程式及舊網站，其他產品檔案未改動。[舊 Pages 移除發布](https://github.com/hub-google/LINE/actions/runs/47761210088) 成功。
+- 使用舊 repo 的既有 Supabase 管理授權，已追加新網站 Auth 回跳網址並讀回驗證；保留其他應用的網址及 Site URL。
+- [LINE MINI App 外部設定](workforce-management/MINI_APP_SETUP.md)：新網站 MINI 網頁已通過瀏覽器驗收；LINE Developers Console 三環境實際 Endpoint 尚未讀回驗證，不能宣稱 LINE App 內的入口已完成。
+- 原始部署定義保留於 migration-reference/。新 repo 的私密管理 Secrets 不會寫入 Git 或日誌；現有 Supabase 後端憑證未變更，只有日後手動管理部署可能需新 repo 專用 Secrets。

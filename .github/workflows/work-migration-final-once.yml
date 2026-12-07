@@ -1,0 +1,41 @@
+name: 工作怪獸｜搬移後最終線上檢查
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/work-migration-final-once.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 新網址可用及舊網址已移除
+        run: |
+          set -euo pipefail
+          for path in '' 'mini/'; do
+            curl -fsS "https://hub-google.github.io/Work/$path" -o /tmp/work-page.html
+            grep -q '工作怪獸' /tmp/work-page.html
+            echo "PASS /Work/$path"
+          done
+          for path in workforce/ workforce-mini/; do
+            status=$(curl -sSL -o /dev/null -w '%{http_code}' "https://hub-google.github.io/LINE/$path")
+            test "$status" = 404
+            echo "PASS old /LINE/$path removed"
+          done
+      - name: 既有真實 Supabase API 及 LINE gateway 驗證
+        run: node --test workforce-management/tests/workforce-live.test.mjs workforce-management/tests/workforce-mini-live.test.mjs
+      - name: 檢查手動部署所需 Secrets 是否已配置（僅報告名稱）
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          WORK_LINE_MESSAGING_CHANNEL_ID: ${{ secrets.WORK_LINE_MESSAGING_CHANNEL_ID }}
+          WORK_LINE_MESSAGING_CHANNEL_SECRET: ${{ secrets.WORK_LINE_MESSAGING_CHANNEL_SECRET }}
+          WORK_LINE_MESSAGING_ACCESS_TOKEN: ${{ secrets.WORK_LINE_MESSAGING_ACCESS_TOKEN }}
+        run: |
+          for name in SUPABASE_ACCESS_TOKEN WORK_LINE_MESSAGING_CHANNEL_ID WORK_LINE_MESSAGING_CHANNEL_SECRET WORK_LINE_MESSAGING_ACCESS_TOKEN; do
+            if [ -n "${!name:-}" ]; then echo "$name configured"; else echo "$name not configured (not needed for live Pages)"; fi
+          done
