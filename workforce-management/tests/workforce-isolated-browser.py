@@ -55,6 +55,8 @@ class Fixture:
         self.errors, self.writes = [], []
         self.receipt_lost = True
         self.fail_detail_reads = False
+        self.fail_month_report = False
+        self.closed_period = None
         self.headers = {"access-control-allow-origin":"*", "access-control-allow-methods":"GET,POST,PATCH,HEAD,OPTIONS",
                         "access-control-allow-headers":"*", "access-control-expose-headers":"content-range",
                         "content-type":"application/json"}
@@ -73,17 +75,18 @@ class Fixture:
             "wm_punches": visible(self.punches), "wm_requests": visible(self.requests),
             "wm_request_actions": [r for r in self.decisions if role in ("owner","hr","manager","employee")],
             "wm_notifications": [r for r in self.notes if r["recipient_member_id"] == own],
+            "wm_period_closures": [self.closed_period] if self.closed_period and role in ("owner","hr") else [],
             "wm_leave_policies": [dict(id=uid(50), tenant_id=T, leave_kind="annual", label="特休",
                                        is_active=True, effective_from="2020-01-01", accrual_basis="calendar")],
         }.get(endpoint, [])
 
     def select(self, endpoint, role, q):
         data = self.rows(endpoint, role)
-        for field in ("id","tenant_id","member_id","user_id","reports_to","status","kind","request_id",
+        for field in ("id","tenant_id","member_id","user_id","reports_to","status","kind","request_id","year","month",
                       "starts_at","ends_at","created_at","punched_at","idempotency_key","actor_id","recipient_member_id","read_at"):
             for expr in q.get(field, []):
                 op, x = expr.split(".", 1)
-                if op == "eq": data = [r for r in data if r.get(field) == x]
+                if op == "eq": data = [r for r in data if str(r.get(field)) == x]
                 elif op == "in": data = [r for r in data if r.get(field) in x[1:-1].split(",")]
                 elif op == "is" and x == "null": data = [r for r in data if r.get(field) is None]
                 elif op in ("gte", "lt", "gt"):
@@ -114,7 +117,13 @@ class Fixture:
         def response(value, status=200, **headers):
             return r.fulfill(status=status,headers={**self.headers,**headers},body=json.dumps(value,ensure_ascii=False))
         if u.hostname == "workmonster-fixture.invalid":
-            path = ROOT / (u.path.lstrip("/") or "index.html")
+            relative=u.path.lstrip("/")
+            if not relative or relative in ("admin/","mini/"):relative+="index.html"
+            surface,_,asset=relative.partition("/")
+            # The static Pages build copies shared assets into both product entry points.
+            if surface in ("admin","mini") and (asset in ("app.js","style.css","swap-sync.js") or asset.startswith("vendor/")):
+                relative=asset
+            path=ROOT/relative
             if path.is_file() and ROOT in path.resolve().parents:
                 return r.fulfill(body=path.read_bytes(),content_type=mimetypes.guess_type(str(path))[0] or "application/octet-stream")
             return r.fulfill(status=404,body="not found")
@@ -129,6 +138,8 @@ class Fixture:
         if u.path == "/auth/v1/token" and q.get("grant_type")==["password"]:
             role = body["email"].split("@")[0]
             return response(dict(access_token="wm-fixture-"+role, user={"id":MEMBERS[role]["user_id"],"email":body["email"]}))
+        if u.path == "/functions/v1/wm-line" and method == "GET":
+            return response({"miniEnvironments":{"developing":{"configured":True,"liffId":"100-fixture"}}})
         if endpoint == "wm_demo_api" and body.get("p_action") == "snapshot":
             return response(dict(tenant=dict(id=T,name="公開驗收示範"),members=[],branches=[],shifts=[],punches=[],requests=[]))
         if endpoint in ("wm_demo_leave_api","wm_demo_attendance_api","wm_demo_schedule_api","wm_demo_branch_support"):
@@ -144,6 +155,12 @@ class Fixture:
         if endpoint in ("wm_list_leave_cancellations","wm_get_availability_policy","wm_list_leave_amendments",
                         "wm_leave_balances","wm_request_step_status","wm_staff_wages"):
             return response([])
+        if endpoint == "wm_month_report":
+            assert role in ("owner","hr") and body["p_tenant"]==T
+            if self.fail_month_report:return response({"message":"隔離測試：月度試算暫時不可用"},503)
+            return response(dict(tenant_id=T,year=body["p_year"],month=body["p_month"],
+                rows=[dict(name="隔離月度試算結果",employee_code="QA-MONTH",scheduled_minutes=120,
+                           observed_minutes=90,leave_minutes=0,incomplete_count=0,hourly_rate=None)]))
         if endpoint == "wm_archive_table_page":
             assert role in ("owner","hr") and body["p_tenant"]==T and body["p_limit"]==500
             rows=self.rows(body["p_table"],role)
@@ -197,7 +214,12 @@ def sign_in(browser, f, role, width):
     page=c.new_page()
     page.on("pageerror",lambda e:f.errors.append(("pageerror",str(e))))
     page.on("dialog",lambda dialog:dialog.accept())
-    page.goto(ORIGIN+"/?view=workspace")
+    if role in ("owner","hr"):
+        page.goto(ORIGIN+"/admin/")
+    else:
+        # Simulate only the in-client session check; no binding or external LINE requests.
+        c.add_init_script("window.liff={init:async()=>{},isInClient:()=>true,isLoggedIn:()=>true};")
+        page.goto(ORIGIN+"/mini/")
     page.locator("#authBtn").click()
     email=page.get_by_label("電子郵件",exact=True)
     password=page.get_by_label("密碼",exact=True)
@@ -268,6 +290,47 @@ def download(page, selector):
     with page.expect_download() as value: page.locator(selector).click()
     return Path(value.value.path()).read_bytes()
 
+def check_independent_schedule_and_report_dates(page):
+    anchor=(TODAY-timedelta(days=39)).isoformat()
+    next_anchor=(TODAY-timedelta(days=75)).isoformat()
+    report_start=(TODAY-timedelta(days=3)).isoformat()
+    go(page,"schedule")
+    page.locator('[data-extra="scheduleView"][data-view="month"]').click()
+    date=page.locator("#weekPicker");date.fill(anchor);date.dispatch_event("change")
+    go(page,"reports")
+    weekly=page.locator("#reportDate")
+    assert weekly.input_value()==TODAY.isoformat(), "The schedule selector must not change the weekly report date"
+    weekly.fill(report_start);weekly.dispatch_event("change")
+    page.locator('[data-action="refreshReport"]').click()
+    with page.expect_download() as f:
+        page.locator('[data-action="exportCsv"]').click()
+    assert f.value.suggested_filename=="LINE-Workforce-"+report_start+".csv"
+    go(page,"schedule")
+    assert date.input_value()==anchor, "The weekly report selector must not change the schedule date"
+    date.fill(next_anchor);date.dispatch_event("change")
+    go(page,"reports")
+    assert weekly.input_value()==report_start
+    assert page.locator('[data-action="exportCsv"]').is_disabled()
+    print("PASS: independent weekly/calendar selectors",page.viewport_size["width"],"px; CSV uses the queried date")
+
+def check_admin_weekly_navigation(page):
+    assert urlparse(page.url).path=="/admin/"
+    report_start=(TODAY-timedelta(days=3)).isoformat()
+    go(page,"reports")
+    weekly=page.locator("#reportDate")
+    assert weekly.input_value()==TODAY.isoformat()
+    weekly.fill(report_start);weekly.dispatch_event("change")
+    page.locator('[data-action="refreshReport"]').click()
+    with page.expect_download() as download:
+        page.locator('[data-action="exportCsv"]').click()
+    assert download.value.suggested_filename=="LINE-Workforce-"+report_start+".csv"
+    go(page,"schedule")
+    assert page.locator("#weekPicker").count()==0, "The enterprise configuration surface must not expose daily scheduling"
+    go(page,"reports")
+    assert weekly.input_value()==report_start
+    assert page.locator('[data-action="exportCsv"]').is_disabled()
+    print("PASS: admin weekly/report navigation",page.viewport_size["width"],"px; CSV uses queried dates, daily scheduling not shown")
+
 def check_detail_refresh(browser, role, width, mode):
     f=Fixture()
     member=MEMBERS["employee"]["id"]
@@ -277,13 +340,17 @@ def check_detail_refresh(browser, role, width, mode):
         f.punches.append(dict(id=uid(96+i),member_id=member,tenant_id=T,branch_id=B,kind=kind,
                              punched_at=at(TODAY,9+2*i),source="web"))
     context,page=sign_in(browser,f,role,width)
+    check_admin_weekly_navigation(page)
     go(page,"reports")
     mode_field=page.locator("#detailMode");mode_field.select_option(mode)
     page.locator("#detailMember").select_option(member)
     page.locator("#detailBranch").select_option(B)
     start=(TODAY-timedelta(days=3)).isoformat()
     page.locator("#detailFrom").fill(start)
-    if mode=="leave":page.locator("#detailLeaveKind").fill("annual")
+    if mode=="leave":
+        selector=page.locator("#detailLeaveKind")
+        if selector.evaluate("(node)=>node.tagName==='SELECT'"):selector.select_option("annual")
+        else:selector.fill("annual")
     weekly_date=page.locator("#reportDate")
     weekly_date.fill((TODAY-timedelta(days=2)).isoformat());weekly_date.dispatch_event("change")
     assert mode_field.input_value()==mode and page.locator("#detailMember").input_value()==member,         "Changing the weekly report must not reset the detail filter draft"
@@ -307,7 +374,7 @@ def check_detail_refresh(browser, role, width, mode):
     assert person in confirmed.decode("utf-8-sig")
     f.fail_detail_reads=True
     search.click()
-    page.locator('#toast').get_by_text(re.compile("明細查詢服務暫時不可用")).wait_for()
+    page.locator('#toast').get_by_text(re.compile("明細查詢服務暫時不可用")).wait_for(state="attached")
     assert csv_button.is_disabled() and xlsx_button.is_disabled(), "Failed report refresh must not leave a previous report downloadable"
     assert person not in report_rows.inner_text()
     assert "查詢失敗" in page.locator("#detailResultStatus").inner_text()
@@ -332,16 +399,61 @@ def check_detail_refresh(browser, role, width, mode):
     context.close()
     print("PASS: detail reports",role,width,"px",mode,"draft kept across weekly renders→503 blocked→retry→A/B/A blocked→draft discarded on clear scope")
 
+def check_monthly_retry(browser,role,width):
+    fixture=Fixture()
+    context,page=sign_in(browser,fixture,role,width)
+    go(page,"periods")
+    page.get_by_text(re.compile("目前未月結")).wait_for()
+    preview=page.locator('[data-action="monthPreview"]')
+    lock=page.locator('[data-action="monthClose"]')
+    export=page.locator('[data-action="monthExport"]')
+    result=page.get_by_text("隔離月度試算結果",exact=True)
+    selected=page.locator("#monthPicker").input_value()
+    preview.click();result.wait_for()
+    assert lock.is_visible() and export.is_enabled()
+    fixture.fail_month_report=True
+    preview.click()
+    page.locator("#toast").get_by_text(re.compile("月度試算暫時不可用")).first.wait_for(state="attached")
+    assert lock.count()==0 and export.is_disabled(), "A failed recalculation must not leave the old month closable or downloadable"
+    assert result.count()==0 and page.locator("#monthPicker").input_value()==selected
+    assert page.get_by_text(re.compile("試算失敗")).is_visible() and preview.is_enabled()
+    fixture.fail_month_report=False
+    preview.click();result.wait_for()
+    assert lock.is_visible() and export.is_enabled()
+
+    snapshot_date=TODAY.strftime("%Y-%m")
+    fixture.closed_period=dict(id=uid(108),tenant_id=T,year=TODAY.year,month=TODAY.month,status="closed",
+        closed_at=NOW.isoformat(),snapshot=dict(rows=[dict(name="隔離既有月結快照",employee_code="QA-LOCKED",
+          scheduled_minutes=210,observed_minutes=200,leave_minutes=0,incomplete_count=0,hourly_rate=None)]))
+    picker=page.locator("#monthPicker")
+    picker.fill(snapshot_date);picker.dispatch_event("change")
+    snapshot=page.get_by_text("隔離既有月結快照",exact=True)
+    snapshot.wait_for()
+    assert lock.count()==0 and export.is_enabled()
+    fixture.fail_month_report=True
+    preview.click()
+    page.locator("#toast").get_by_text(re.compile("月度試算暫時不可用")).first.wait_for(state="attached")
+    assert snapshot.is_visible() and export.is_enabled() and lock.count()==0
+    content=download(page,'[data-action="monthExport"]').decode("utf-8-sig")
+    assert "隔離既有月結快照" in content and "隔離月度試算結果" not in content
+    assert not fixture.errors and not fixture.writes,(fixture.errors,fixture.writes)
+    context.close()
+    print("PASS: monthly admin",role,width,"px; stale preview rejected, retry restored, closed snapshot preserved, zero writes")
+
 def main(evidence):
     f=Fixture()
     with sync_playwright() as pw:
         browser=pw.chromium.launch(executable_path=os.getenv("WM_CHROME") or None,args=["--no-sandbox"])
+        for role,width in (("hr",390),("owner",1366)):
+            check_monthly_retry(browser,role,width)
         for role,width,mode in (("hr",1366,"leave"),("hr",390,"compare"),("owner",1366,"punch")):
             check_detail_refresh(browser,role,width,mode)
         mgr, manager=sign_in(browser,f,"manager",1366)
         assert manager.locator('[data-tab="backup"]').is_hidden()
+        check_independent_schedule_and_report_dates(manager)
         check_new_shift_date(manager,f)
         phone, mobile_manager=sign_in(browser,f,"manager",390)
+        check_independent_schedule_and_report_dates(mobile_manager)
         check_new_shift_date(mobile_manager,f)
         phone.close()
         week(manager)

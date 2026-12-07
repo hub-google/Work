@@ -106,6 +106,32 @@ test('a response pending during switch is discarded and the queued workspace rel
  assert.deepEqual(f.downloads,[]);
 });
 
+test('restarting an open month trial revokes the previous preview and cannot export after a failure',async()=>{
+ const f=fixture();await f.run();
+ assert.match(f.page.innerHTML,/Person A|monthClose/);
+ f.env.monthCsvExport();assert.equal(f.downloads.length,1);
+ let reject;
+ f.env.call=()=>new Promise((_,bad)=>{reject=bad;});
+ const pending=f.env.action('month_report',selection);
+ assert.doesNotMatch(f.page.innerHTML,/Person A|monthClose/);
+ assert.match(f.page.innerHTML,/正在試算/);
+ f.env.monthCsvExport();assert.equal(f.downloads.length,1);
+ reject(Error('temporary report failure'));
+ await assert.rejects(pending,/temporary report failure/);
+ assert.match(f.page.innerHTML,/試算失敗/);
+ f.env.monthCsvExport();assert.equal(f.downloads.length,1);
+});
+
+test('an in-flight trial cannot reappear after switching a selected month A to B to A',async()=>{
+ const f=fixture({blocked:true}),pending=f.run();await f.started;
+ f.env.wfSelectPeriodMonth('2026-10');await f.settled();
+ f.env.wfSelectPeriodMonth('2026-11');await f.settled();
+ f.release();await pending;
+ assert.equal(f.app.monthPreview,null);
+ assert.doesNotMatch(f.page.innerHTML,/Person A|monthClose/);
+ f.env.monthCsvExport();assert.deepEqual(f.downloads,[]);
+});
+
 test('a previous month arriving late is never exported under the new month',async()=>{
  const f=fixture({blocked:true}),pending=f.run();
  await f.started;

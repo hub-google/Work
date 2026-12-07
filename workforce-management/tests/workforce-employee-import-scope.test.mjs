@@ -11,14 +11,14 @@ function between(start,end){
 }
 const good='employee_code,name,branch\nTEST01,Synthetic Person,Main Branch';
 const roleMap={role:'owner'};
-function fixture({csv=good,invalidBytes=false,size,confirmHook,receipt={created:1,skipped_existing:0}}={}){
+function fixture({csv=good,invalidBytes=false,size,confirmHook,branches,receipt={created:1,skipped_existing:0}}={}){
  let resolve,announce;
  const gate=new Promise(r=>{resolve=r;}),started=new Promise(r=>{announce=r;});
  const bytes=invalidBytes?new Uint8Array([0xff,0xff]):new TextEncoder().encode(csv);
  const input={files:[{size:size??bytes.length,arrayBuffer(){announce();return gate;}}]};
  let activeInput=input;
  const app={mode:'real',token:'fixture',tenantId:'A',user:{id:'fixture-user'},
-  data:{tenant:{name:'Fixture Company A'},branches:[{id:'branch-A',name:'Main Branch',tenant_id:'A'}]}};
+  data:{tenant:{name:'Fixture Company A'},branches:branches||[{id:'branch-A',name:'Main Branch',tenant_id:'A'}]}};
  const confirms=[],writes=[],toasts=[],nodes={wfCsvConfirm:{disabled:true},wfCsvPreviewResult:{innerHTML:'',textContent:''}};
  const roleState={...roleMap};
  const escape=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
@@ -33,6 +33,8 @@ function fixture({csv=good,invalidBytes=false,size,confirmHook,receipt={created:
  const workspace=source.indexOf('function wfWorkspaceScope(){');
  assert.ok(workspace>=0);
  vm.runInContext(source.slice(workspace,source.indexOf('\n}',workspace)+2)+
+  between('function wfUserError(','function status(')+
+  between('function wfCsvCellText(','const wfDetailPunchHeaders')+
   between('function csvRows(','function downloadCsv(')+
   between('function wfCsvImportAllowed(','app.autoSuggestions=null;\nfunction wfAutoWeekWindows('),env);
  return {env,app,confirms,writes,toasts,input,started,nodes,roleState,finish:()=>resolve(bytes),close:()=>{activeInput=null;},
@@ -131,4 +133,25 @@ test('malformed receipt does not report success, despite an attempted guarded mu
  await assert.rejects(f.env.runCsvImport(),/無法確認匯入筆數/);
  assert.deepEqual(f.toasts,[]);
  assert.equal(f.writes.length,1);
+});
+
+test('spreadsheet-safe sample branch references round trip without broadening or guessing a match',()=>{
+ const makeCsv=name=>['employee_code,name,branch','A121,Fixture Person,"'+name+'"'].join('\n');
+ const special={id:'branch-A',name:'  +門市  ',tenant_id:'A'};
+ const escaped=String.fromCharCode(39)+'  +門市';
+ const f=fixture({branches:[special,{id:'branch-B',name:escaped,tenant_id:'B'}]});
+ for(const name of [escaped+'  ','+門市']){
+  const parsed=f.env.csvRows(makeCsv(name));
+  assert.equal(parsed.rows.length,1);
+  assert.equal(parsed.rows[0].branch_id,'branch-A');
+  assert.equal(parsed.issues.length,0);
+ }
+ const literal={id:'branch-B',name:escaped,tenant_id:'A'};
+ const ambiguous=fixture({branches:[special,literal]});
+ const result=ambiguous.env.csvRows(makeCsv(escaped+'  '));
+ assert.equal(result.rows.length,0);
+ assert.match(result.issues[0].reasons[0],/分店名稱相近/);
+ const explicit=ambiguous.env.csvRows(makeCsv('branch-A'));
+ assert.equal(explicit.rows[0].branch_id,'branch-A');
+ assert.equal(f.writes.length+ambiguous.writes.length,0);
 });

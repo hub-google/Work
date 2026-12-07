@@ -345,7 +345,7 @@ const weeklyId=n=>n.toString(16).padStart(8,'0')+'-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 function weeklyFixture({employee=false,respond,onPunch,expectedMode='real'}={}){
  const who={...staff,id:weeklyId(1),employee_code:'=QA-001',role:employee?'employee':'manager',status:'active'};
  const other={...staff,id:weeklyId(2),employee_code:'QA-002',user_id:'different-fake',display_name:'Assigned QA employee'};
- const key='2026-10-01',app={mode:expectedMode,tenantId:reportTenant,user:{id:who.user_id},token:'test',date:key,tab:'reports',
+ const key='2026-10-01',app={mode:expectedMode,tenantId:reportTenant,user:{id:who.user_id},token:'test',date:'2026-08-15',weeklyReportDate:key,tab:'reports',
   data:{members:[who,other],punches:Array.from({length:600},()=>({punched_at:'2026-12-01T08:00:00Z'}))}};
  const page={},calls=[],files=[],errors=[];
  const ctx=vm.createContext({URLSearchParams,app,wfAuthGeneration:0,role:()=>who.role,manager:()=>!employee,
@@ -393,7 +393,8 @@ test('weekly exact scoped history overrides 600 newer cached events and pairs an
  assert.match(w.page.innerHTML,/Assigned QA employee\|QA branch\|1\|—\|有/);
  w.ctx.csvSave();assert.match(w.files[0],/'=QA-001.*"7\.50"/);assert.match(w.files[0],/Assigned QA employee","QA branch","1","","有"/);
  assert.equal(w.calls.filter(([t,q])=>t==='wm_members'&&q.has('status')).length,2);
- w.app.date='2026-10-10';assert.throws(()=>w.ctx.csvSave(),/請先查詢/);
+ w.app.date='2026-10-10';w.ctx.csvSave();assert.equal(w.ctx.wfCurrentWeeklyReport().from,'2026-10-01');
+ w.app.weeklyReportDate='2026-10-10';assert.throws(()=>w.ctx.csvSave(),/請先查詢/);
 });
 test('weekly employee may query only their own IDs and rejects an event outside response scope',async()=>{
  const w=weeklyFixture({employee:true,respond:(q,who)=>{assert.equal(q.get('member_id'),'in.('+who.id+')');return [];}});
@@ -410,9 +411,20 @@ test('incomplete paging and an in-flight date change never export a partial week
  const started=new Promise(r=>{entered=r;}),gate=new Promise(r=>{finish=r;});
  const pending=weeklyFixture({onPunch:async()=>{entered();await gate;}});
  const request=pending.ctx.wfQueryWeeklyReport();await started;
- pending.app.date='2026-10-10';finish();
+ pending.app.weeklyReportDate='2026-10-10';finish();
  await assert.rejects(request,/已變更/);
  assert.throws(()=>pending.ctx.csvSave(),/請先查詢/);
+});
+
+test('changing only the calendar date does not invalidate an in-flight authorized weekly report',async()=>{
+ let entered,finish;
+ const started=new Promise(r=>{entered=r;}),gate=new Promise(r=>{finish=r;});
+ const pending=weeklyFixture({onPunch:async()=>{entered();await gate;}});
+ const request=pending.ctx.wfQueryWeeklyReport();await started;
+ pending.app.date='2026-12-15';finish();await request;
+ const confirmed=pending.ctx.wfCurrentWeeklyReport();
+ assert.equal(confirmed.from,'2026-10-01');assert.equal(confirmed.to,'2026-10-07');
+ assert.doesNotThrow(()=>pending.ctx.csvSave());
 });
 
 test('weekly CSV separates no events from a later valid same-day pair on an incomplete day and preserves other clean days',async()=>{

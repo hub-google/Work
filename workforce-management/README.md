@@ -40,14 +40,17 @@
 - 排班選日回歸（SCH-02／15）：在桌機與手機選月曆日期後新增，表單以該日為預設；跨夜班型帶隔日，手動修改日期不被班型改回。取消不寫入，返回整月或切週檢視恢復目前檢視日期。
 - 人資／負責人出勤明細（RPT-03／OPS-06）：同條件重查失敗不會顯示或下載舊結果；保留條件供重試。隔離瀏覽器驗證核准請假、排班與出勤對照、打卡配對工時，並另加遲到回應的離線回歸（共 253 項通過）。
 - 人資報表（RPT-03）：調整或查詢七日工時不會沖掉另填的出勤明細篩選；離開報表或切企業就清除未提交草稿。已以隔離 Chrome 驗證桌機、390px 手機及角色／企業邊界，離線 255 項通過；已失效的對象不會自動變成「全部」。此項驗證尚不代表正式部署已驗收。
+- 排班／七日工時（SCH-15／RPT-01）：排班檢視日與週報起日各自保留；下載檔名依已查詢的週報起日。隔離測試透過企業後台驗證 HR（桌機／390px）、Owner（桌機）的報表日期，以及 LINE 介面模擬中的主管排班與報表日期；未驗證線上部署。
+- 月度試算（RPT-05／07）：重算開始即撤下舊試算與其匯出／月結動作；試算失敗可重試，既有已鎖定快照不被撤下。隔離驗證含 HR（390px）、Owner（1366px）、同月 503、返回原月份的遲到回應與快照下載。未在共用資料庫執行試算、月結或調整。
+- 負責人員工匯入：自帶的 CSV 範例可下載後原樣上傳預覽；若名稱可能指向兩間分店則提示確認，不會猜分店。隔離測試未按確認匯入。
 - **127 項需求不等於 127 項已驗收。** 共 107 項功能／營運情境加 20 項跨角色旅程；[逐項驗收矩陣](./ACCEPTANCE-MATRIX.md) 區分隔離瀏覽器、離線回歸、待驗及外部依賴。郵件、實機 GPS／QR、真實 LINE／LIFF、共享環境的角色授權及法定月結沒有用模擬結果代替。
 
 ### 在本機重跑，預設不連接真實後端
 
-在儲存庫根目錄，使用 Node.js 執行 GitHub Pages workflow 同一批離線測試，排除明確連線的 live suites：
+在儲存庫根目錄，使用 Node.js 執行完整離線測試（含 GitHub Pages 流程執行的核心測試），排除會連線的 live suites：
 
 ~~~bash
-mapfile -t tests < <(awk '/node --test/ && !/-live.test/ {print $3}' .github/workflows/line-workforce-pages.yml)
+mapfile -t tests < <(find workforce-management/tests -maxdepth 1 -name '*.test.mjs' ! -name '*-live.test.mjs' | sort)
 node --test "${tests[@]}"
 ~~~
 
@@ -56,7 +59,8 @@ node --test "${tests[@]}"
 ~~~bash
 python -m pip install playwright
 python -m playwright install chromium
-python workforce-management/tests/workforce-isolated-browser.py
+python -B workforce-management/tests/workforce-isolated-browser.py
+python -B workforce-management/tests/workforce-owner-import-browser.py
 ~~~
 
 已安裝 Chromium 時可設定 WM_CHROME 指向可執行檔，不必另下載。加上 --evidence-dir PATH 可保存完全虛構的介面截圖。所有 HTTP 請求均被測試攔截，讀寫都發生在記憶體。原有的角色種子、部分舊 E2E 與 live suites 會連到共用測試環境；不要把它們加入上述離線命令。

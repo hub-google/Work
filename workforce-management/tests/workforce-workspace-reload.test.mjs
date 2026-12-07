@@ -338,7 +338,8 @@ function leaveBalanceFixture({role='employee',reply}={}){
    reads.push(args);return reply?reply(args,reads.length):args.p_on==='2026-12-05'?[latest]:[old];
   }
  });
- vm.runInContext(between('function wfValidWeeklyDate(','function wfWeeklyKey(')+
+ vm.runInContext(between('function wfUserError(','function status(')+
+  between('function wfValidWeeklyDate(','function wfWeeklyKey(')+
   between('let wfLeaveBalanceView=null;','const previousStageApprovals=approvals;'),ctx);
  const edit=(on,member=self)=>{dom.wfBalanceDate.value=on;dom.balanceMember.value=member;ctx.wfEditLeaveBalance();};
  const lookup=()=>ctx.refreshLeaveMemberBalance(dom.balanceMember.value,dom.wfBalanceDate.value);
@@ -358,7 +359,7 @@ test('leave balance selects the effective server period without mixing anniversa
  assert.match(out,/舊版週年制/);assert.match(out,/適用假別版本自 2024-02-21 生效/);
  assert.match(out,/2024-02-29 ～ 2025-02-27/);
  assert.match(out,/可用 12 小時/);assert.match(out,/核定 40\.25 小時、結轉 2\.25 小時、已核准 29 小時、待審保留 1\.5 小時/);
- assert.match(out,/不是當時保存的快照/);
+ assert.match(out,/依 2025-02-27 適用的假別規則及目前紀錄計算/);
  assert.equal(f.app.data.leaveBalances[f.self][0],f.latest,"read cannot mutate today's app ledger snapshot");
 });
 test('leave balance rejects invalid dates and out-of-scope employees before any RPC',async()=>{
