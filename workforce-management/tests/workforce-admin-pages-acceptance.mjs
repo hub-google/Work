@@ -1,0 +1,179 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+
+const pages='https://hub-google.github.io';
+const api='https://unapiwajmgqqtdkixaab.supabase.co';
+const readRpcs=new Set(['wm_list_leave_cancellations','wm_get_availability_policy',
+ 'wm_list_leave_amendments','wm_staff_wages','wm_leave_balances','wm_request_step_status']);
+const month='2070-01';
+
+function dateShift(days){
+ const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ return new Date(Date.parse(today+'T12:00:00Z')+86400000*days).toISOString().slice(0,10);
+}
+const nav=(p,name)=>p.locator('#nav [data-tab="'+name+'"]').click();
+const click=(p,action)=>p.locator('[data-action="'+action+'"]').click();
+const waitEnabled=(p,selector)=>p.waitForFunction(s=>document.querySelector(s)?.disabled===false,selector);
+
+async function readonlyRoute(context,company,forward){
+ const blocked=[];
+ const observed={quota:[],month:0};
+ // Do not forward workflow data reads until the authenticated tenant list proves
+ // this account is isolated to the named QA enterprise.
+ const tenantResult=context.waitForEvent('response',response=>{
+  const u=new URL(response.url());
+  return u.origin===api&&u.pathname==='/rest/v1/wm_tenants'&&response.request().method()==='GET';
+ }).then(async response=>{
+  const rows=await response.json();
+  assert.ok(response.ok()&&Array.isArray(rows)&&rows.length===1&&rows[0]?.name===company&&rows[0].is_demo===false,
+   'The fixed account must belong only to the expected isolated QA enterprise');
+  assert.match(rows[0].id,/^[a-f0-9-]{36}$/i);
+  return {tenant:rows[0].id};
+ }).catch(error=>({error}));
+ const verifiedTenant=async()=>{
+  const result=await tenantResult;
+  if(result.error)throw result.error;
+  return result.tenant;
+ };
+ async function handle(route,u,m,path){
+  const req=route.request();
+  if(u.origin===pages&&path.startsWith('/Work/')&&['GET','HEAD'].includes(m))return forward(route);
+  if(u.origin===api){
+   if(m==='OPTIONS')return forward(route);
+   if(m==='POST'&&path==='/auth/v1/token'&&['password','refresh_token'].includes(u.searchParams.get('grant_type')))return forward(route);
+   if(m==='GET'&&path==='/rest/v1/wm_tenants')return forward(route);
+   if(path==='/rest/v1/rpc/wm_month_report'&&m==='POST'){
+    const body=req.postDataJSON(),tenant=await verifiedTenant();
+    assert.ok(body.p_tenant===tenant&&body.p_year===2070&&body.p_month===1,'Only the selected synthetic month may be simulated');
+    const attempt=++observed.month;
+    return route.fulfill({status:attempt===1?200:503,headers:{'access-control-allow-origin':pages},
+     json:attempt===1?{tenant_id:tenant,year:2070,month:1,rows:[{employee_code:'SIM-QA',name:'模擬試算',
+      scheduled_minutes:60,observed_minutes:60,leave_minutes:0,incomplete_count:0,hourly_rate:null}]}:
+      {message:'隔離測試：模擬重新試算失敗'}});
+   }
+   if(m==='POST'&&path.startsWith('/rest/v1/rpc/')&&readRpcs.has(path.split('/').at(-1))){
+    const params=req.postDataJSON();
+    assert.equal(params.p_tenant,await verifiedTenant(),'Read RPC must use the expected QA enterprise');
+    if(path.endsWith('/wm_leave_balances'))observed.quota.push([params.p_tenant,params.p_member,params.p_on]);
+    return forward(route);
+   }
+   if(path.startsWith('/rest/v1/wm_')&&['GET','HEAD'].includes(m)){
+    const scope=u.searchParams.get('tenant_id'),tenant=await verifiedTenant();
+    assert.equal(scope,'eq.'+tenant,'Read must stay in the expected QA enterprise');
+    if(path==='/rest/v1/wm_period_closures'&&u.searchParams.get('year')==='eq.2070'){
+     assert.ok(u.searchParams.get('month')==='eq.1','Unexpected simulated month scope');
+     return route.fulfill({headers:{'access-control-allow-origin':pages},json:[]});
+    }
+    return forward(route);
+   }
+  }
+  blocked.push(m+' '+path);
+  return route.abort();
+ }
+ await context.route('**/*',async route=>{
+  const u=new URL(route.request().url()),method=route.request().method();
+  try{return await handle(route,u,method,u.pathname);}
+  catch{
+   blocked.push(method+' '+u.pathname+' (scope or response guard)');
+   try{await route.abort();}catch{}
+  }
+ });
+ return {blocked,observed,verifiedTenant};
+}
+
+export async function runAdminFeatureAcceptance({browser,account,company,foreignCompany,out,check,forward=route=>route.continue()}){
+ const context=await browser.newContext({viewport:{width:1440,height:900},serviceWorkers:'block',acceptDownloads:true});
+ const guard=await readonlyRoute(context,company,forward);
+ const p=await context.newPage();
+ const maskColor='#e2d8f0';
+ const shot=(file,{target=p.locator('#appContent'),mask=[]}={})=>
+  target.screenshot({path:new URL(file+'.png',out).pathname,mask,maskColor});
+ try{
+  await p.goto(pages+'/Work/admin/?view=login');
+  const form=p.locator('#overlay form[data-form="auth"]');
+  await form.locator('[name="email"]').fill(account.email);
+  await form.locator('[name="password"]').fill(account.password);
+  await p.locator('#authSubmit').click();
+  const trustedTenant=await guard.verifiedTenant();
+  await p.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步'&&document.querySelector('#modePill')?.classList.contains('real-pill'));
+  const picker=p.locator('#tenantPicker');
+  assert.equal((await picker.locator('option:checked').innerText()).trim(),company,'The selected company must be the fixed isolated QA enterprise');
+  assert.ok(!(await picker.locator('option').allTextContents()).includes(foreignCompany),'Unexpected second enterprise');
+  const tenant=await picker.inputValue();
+  assert.equal(tenant,trustedTenant,'The UI must use the verified isolated QA enterprise');
+
+  await check('企業週報：選定日期、檔名與排班設定分離（唯讀）',async()=>{
+   await nav(p,'reports');
+   const input=p.locator('#reportDate'),selected=dateShift(-9),csv='[data-action="exportCsv"]';
+   await input.fill(selected);
+   await input.dispatchEvent("change");
+   await click(p,'refreshReport');
+   await waitEnabled(p,csv);
+   const downloading=p.waitForEvent('download');
+   await p.locator(csv).click();
+   const file=await downloading;
+   try{
+    assert.equal(file.suggestedFilename(),'LINE-Workforce-'+selected+'.csv');
+    assert.match((await readFile(await file.path(),'utf8')).split(/\r?\n/,1)[0],/員工編號.+配對工時/);
+    await shot('07-admin-weekly-report',{mask:[p.locator('#appContent .table-wrap tbody')]});
+   }finally{await file.delete();}
+   await nav(p,'schedule');
+   assert.equal(await p.locator('#weekPicker').count(),0,'Daily scheduling is not in enterprise configuration');
+   await nav(p,'reports');
+   assert.equal(await input.inputValue(),selected);
+   assert.equal(await p.locator(csv).isDisabled(),true,'Leaving the report must clear the old export receipt');
+  });
+
+  await check('企業假期額度：按員工與日期讀取（唯讀）',async()=>{
+   await nav(p,'requests');
+   assert.equal(await p.locator('[data-action="newLeaveRequest"]').count(),0);
+   const member=p.locator('#balanceMember'),date=p.locator('#wfBalanceDate'),selected=dateShift(-3);
+   const id=await member.inputValue();
+   assert.match(id,/^[a-f0-9-]{36}$/i,'Fixed QA enterprise has no eligible staff');
+   const oldCount=guard.observed.quota.length;
+   await date.fill(selected);
+   await date.dispatchEvent("change");
+   await p.locator('[data-extra="lookupLeaveBalance"]').click();
+   await p.locator('#wfBalanceOutput').getByText(new RegExp('依 '+selected+' 適用的假別規則')).waitFor();
+   assert.deepEqual(guard.observed.quota.slice(oldCount),[[tenant,id,selected]]);
+   await shot('08-admin-leave-balance',{mask:[member]});
+  });
+
+  await check('企業 CSV：自帶範例原樣預覽，未執行匯入',async()=>{
+   await nav(p,'employees');
+   const downloading=p.waitForEvent('download');
+   await p.locator('[data-extra="sampleCsv"]').click();
+   const file=await downloading;
+   let buffer;
+   try{assert.equal(file.suggestedFilename(),'workforce-employee-template.csv');buffer=await readFile(await file.path());}
+   finally{await file.delete();}
+   assert.match(buffer.toString('utf8'),/CSV001.+測試小華/);
+   await p.locator('[data-extra="importCsv"]').click();
+   await p.locator('#csvFile').setInputFiles({name:'workforce-employee-template.csv',mimeType:'text/csv',buffer});
+   await p.locator('[data-extra="previewImport"]').click();
+   await p.locator('#wfCsvPreviewResult').getByText(/共 2 筆，格式正確 2 筆，需修正 0 筆/).waitFor();
+   assert.equal(await p.locator('#wfCsvConfirm').isEnabled(),true);
+   await shot('09-admin-csv-preview-only',{target:p.locator('#wfCsvPreviewResult'),mask:[p.locator('#wfCsvPreviewResult tbody tr td:nth-child(4)')]});
+   await p.locator('#overlay [data-action="closeModal"]').first().click();
+  });
+
+  await check('企業月度試算：模擬故障撤下舊資料（未連接試算服務）',async()=>{
+   await nav(p,'periods');
+   await p.locator('#monthPicker').fill(month);
+   await p.locator('#monthPicker').dispatchEvent("change");
+   await p.getByText('目前未月結；請先試算並處理異常。',{exact:true}).waitFor();
+   await click(p,'monthPreview');
+   await p.getByText('模擬試算',{exact:true}).waitFor();
+   await waitEnabled(p,'[data-action="monthExport"]');
+   assert.equal(await p.locator('[data-action="monthClose"]').isVisible(),true);
+   await click(p,'monthPreview');
+   await p.getByText('試算失敗。前次試算已撤下，請重試。',{exact:true}).waitFor();
+   assert.equal(await p.getByText('模擬試算',{exact:true}).count(),0);
+   assert.equal(await p.locator('[data-action="monthExport"]').isDisabled(),true);
+   assert.equal(await p.locator('[data-action="monthClose"]').count(),0);
+   assert.equal(guard.observed.month,2);
+   await shot('10-admin-simulated-month-error');
+  });
+  assert.deepEqual(guard.blocked,[],'Unexpected request blocked by the read-only QA browser');
+ }finally{await context.close();}
+}

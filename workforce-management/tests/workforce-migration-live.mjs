@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {chromium} from 'playwright';
+import {runAdminFeatureAcceptance} from './workforce-admin-pages-acceptance.mjs';
 import {ORG_QA_USERS,ORG_QA_COMPANY,ORG_QA_COMPANY_B} from './org-qa-accounts.mjs';
 const base='https://hub-google.github.io/Work/';
 const out=new URL('../migration-artifacts/',import.meta.url);
@@ -56,4 +57,5 @@ try{
    }finally{await page.close();}
   });
  }
+ await runAdminFeatureAcceptance({browser,account:ORG_QA_USERS.find(x=>x.id==='owner'),company:ORG_QA_COMPANY,foreignCompany:ORG_QA_COMPANY_B,out,check});
 }finally{await writeFile(new URL('result.json',out),JSON.stringify(results,null,2));await browser.close();}
