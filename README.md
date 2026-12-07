@@ -16,3 +16,6 @@
 - 使用舊 repo 的既有 Supabase 管理授權，已追加新網站 Auth 回跳網址並讀回驗證；保留其他應用的網址及 Site URL。
 - [LINE MINI App 外部設定](workforce-management/MINI_APP_SETUP.md)：新網站 MINI 網頁已通過瀏覽器驗收；LINE Developers Console 三環境實際 Endpoint 尚未讀回驗證，不能宣稱 LINE App 內的入口已完成。
 - 原始部署定義保留於 migration-reference/。新 repo 的私密管理 Secrets 不會寫入 Git 或日誌；現有 Supabase 後端憑證未變更，只有日後手動管理部署可能需新 repo 專用 Secrets。
+
+- [最後一次線上驗收](https://github.com/hub-google/Work/actions/runs/47761678089)：新網站與 MINI 網頁均 HTTP 200，舊兩個網址均 HTTP 404，真實 Supabase / LINE gateway API 7/7 通過；一次性檢查 workflow 已移除。
+- 新 repo 的四個管理 Secrets 實際未配置（SUPABASE_ACCESS_TOKEN 與三個 WORK_LINE_MESSAGING_*）。網站發布、既有 DB 存取及既有 LINE gateway 不需要它們；未聲稱管理 Secrets 已搬移。不得把私密憑證寫進 Git。
