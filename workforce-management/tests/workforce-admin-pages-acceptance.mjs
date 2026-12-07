@@ -6,6 +6,7 @@ const api='https://unapiwajmgqqtdkixaab.supabase.co';
 const readRpcs=new Set(['wm_list_leave_cancellations','wm_get_availability_policy',
  'wm_list_leave_amendments','wm_staff_wages','wm_leave_balances','wm_request_step_status']);
 const month='2070-01';
+const leaveVersionDay='2069-11-15';
 
 function dateShift(days){
  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
@@ -17,7 +18,7 @@ const waitEnabled=(p,selector)=>p.waitForFunction(s=>document.querySelector(s)?.
 
 async function readonlyRoute(context,company,forward){
  const blocked=[];
- const observed={quota:[],month:0,scheduleRule:null};
+ const observed={quota:[],month:0,scheduleRule:null,leavePolicy:[]};
  // Do not forward workflow data reads until the authenticated tenant list proves
  // this account is isolated to the named QA enterprise.
  const tenantResult=context.waitForEvent('response',response=>{
@@ -73,6 +74,20 @@ async function readonlyRoute(context,company,forward){
     observed.scheduleRule={tenant_id:tenant,effective_from:previousDay,min_rest_minutes:0,
      max_shift_minutes:540,max_week_minutes:2880};
     return route.fulfill({headers:{'access-control-allow-origin':pages},json:[observed.scheduleRule]});
+   }
+   if(path==='/rest/v1/wm_leave_policies'&&m==='GET'&&u.searchParams.has('leave_kind')){
+    const tenant=await verifiedTenant(),q=u.searchParams,cutoff=q.get('effective_from');
+    assert.equal(q.get('tenant_id'),'eq.'+tenant);
+    assert.equal(q.get('leave_kind'),'eq.annual');
+    assert.equal(q.get('order'),'effective_from.desc');
+    assert.equal(q.get('limit'),'1');
+    const day=cutoff?.slice(4);
+    assert.ok(cutoff?.startsWith('lte.')&&[dateShift(-1),dateShift(0),leaveVersionDay].includes(day));
+    observed.leavePolicy.push(day);
+    const rows=day===leaveVersionDay?[{tenant_id:tenant,leave_kind:'annual',effective_from:leaveVersionDay,
+     label:'模擬週年特休版本',yearly_basis:'anniversary',balance_required:false,carryover_hours:7.25,
+     approval_levels:3,requires_document:true,is_active:false}]:[];
+    return route.fulfill({headers:{'access-control-allow-origin':pages},json:rows});
    }
    if(path==='/rest/v1/wm_attendance_anomalies'&&['GET','HEAD'].includes(m)){
     blocked.push(m+' '+path+' (not needed for enterprise policy)');
@@ -301,6 +316,20 @@ export async function runAdminFeatureAcceptance({browser,account,company,foreign
    const ruleForm=p.locator('#overlay form[data-form="schedule_rules"]');
    assert.equal(await ruleForm.locator('#effective_from').inputValue(),rule.effective_from);
    assert.equal(await ruleForm.locator('#max_shift_minutes').inputValue(),'540');
+   await ruleForm.getByRole('button',{name:'取消'}).click();
+  });
+  await check('企業假別規則：指定日期帶入原設定（模擬資料，未儲存）',async()=>{
+   await nav(p,'requests');
+   await p.locator('[data-extra="newLeavePolicy"]').click();
+   const ruleForm=p.locator('#overlay form[data-form="leave_policy"]');
+   await ruleForm.locator('#effective_from').fill(leaveVersionDay);
+   await ruleForm.locator('#effective_from').dispatchEvent('change');
+   await ruleForm.getByText('已載入同一天的版本；儲存會更新此版本。',{exact:true}).waitFor();
+   for(const [field,value] of Object.entries({label:'模擬週年特休版本',yearly_basis:'anniversary',balance_required:'false',
+    carryover_hours:'7.25',approval_levels:'3',requires_document:'true',is_active:'false'}))
+    assert.equal(await ruleForm.locator('#'+field).inputValue(),value);
+   assert.ok(guard.observed.leavePolicy.includes(leaveVersionDay));
+   await shot('18-admin-simulated-leave-policy-version',{target:ruleForm,mask:[ruleForm.locator('#leave_kind')]});
    await ruleForm.getByRole('button',{name:'取消'}).click();
   });
   assert.deepEqual(guard.blocked,[],'Unexpected request blocked by the read-only QA browser');

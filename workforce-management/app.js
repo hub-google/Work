@@ -1701,6 +1701,7 @@ action=async function(name,data){
  if(gpsConfig?.error)throw Error(gpsConfig.error.message);
  const templateConfig=name==='template'?wfShiftTemplateConfig(data):null;
  if(templateConfig?.error)throw Error(templateConfig.error.message);
+ if(name==='leave_policy')wfCheckLeavePolicyEditor(data);
  if(name==='period_adjustment'){
   const p=wfPeriodState();
   if(p.kind!=='closed'||p.closure.id!==data.closure_id||!Array.isArray(p.adjustments)||
@@ -2612,21 +2613,29 @@ requests=function(){
      '<button class="btn small" data-extra="newLeaveGrant">核定員工假期時數</button></div>':'')+
   '<div class="notice">假別時數由企業配置；待審申請會預先占用額度。這不是自動核發的法定特休，也不代表已完成勞動法令檢核。</div>');
 };
+const wfLeavePolicyEditors=new WeakMap();
+function wfCheckLeavePolicyEditor(data){
+ const form=$('overlay').querySelector('form[data-form="leave_policy"]');
+ if(!wfLeavePolicyEditors.get(form)?.canSave(data.leave_kind,data.effective_from))
+  throw Error('請先確認所選假別和生效日期的規則版本，再儲存。');
+}
 function showLeavePolicyForm(){
  if(!(app.mode==='demo'||['owner','hr'].includes(role())))throw Error('只有企業負責人或人資可以設定假別');
- const rules=currentLeavePolicies();
  const choices=new Map(wfBuiltinLeaveChoices);
  for(const p of [...(app.data?.leavePolicies||[])].sort((a,b)=>a.effective_from.localeCompare(b.effective_from)))choices.set(p.leave_kind,p.label);
  const newCode='custom_'+Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>String.fromCharCode(97+(b>>4),97+(b&15))).join('');
  showExtraForm('假別與生效規則','leave_policy',[
   {name:'leave_kind',label:'選擇假別',html:selectField('leave_kind',[...choices].map(([code,label])=>'<option value="'+esc(code)+'" '+(code==='annual'?'selected':'')+'>'+esc(label)+'</option>').join('')+'<option value="'+newCode+'">新增自訂假別</option>')},
   {name:'label',label:'假別名稱',html:input('label','text',choices.get('annual')||'特別休假','maxlength="80" required')},
-  {name:'effective_from',label:'生效日期',html:input('effective_from','date',today())},
+  {name:'effective_from',label:'生效日期',wide:true,html:input('effective_from','date',today())+
+   '<p class="muted" id="wfLeavePolicyStatus" role="status"></p>'+
+   '<p class="muted">換假別或日期會切換版本；切回原選項可找回本次未儲存的草稿。</p>'+
+   '<button class="btn small" id="wfLeavePolicyRetry" type="button" hidden>重試讀取規則</button>'},
   {name:'yearly_basis',label:'年度規則',html:selectField('yearly_basis',
     '<option value="calendar">曆年制</option><option value="anniversary">到職週年制</option>')},
   {name:'balance_required',label:'是否須有核定額度',html:selectField('balance_required',
     '<option value="true">須有額度並扣除待審</option><option value="false">不強制核定額度</option>')},
-  {name:'carryover_hours',label:'企業核定結轉時數',html:input('carryover_hours','number','0','min="0" max="4000" step="0.5"')},
+  {name:'carryover_hours',label:'企業核定結轉時數',html:input('carryover_hours','number','0','min="0" max="4000" step="0.01"')},
   {name:'approval_levels',label:'簽核層數',html:selectField('approval_levels',
     '<option value="1">單層</option>'+(app.mode==='demo'?'':'<option value="2">兩層（不同主管）</option><option value="3">三層（不同主管）</option>'))},
   {name:'requires_document',label:'證明文件',html:selectField('requires_document',
@@ -2634,8 +2643,63 @@ function showLeavePolicyForm(){
   {name:'is_active',label:'規則狀態',html:selectField('is_active',
     '<option value="true">啟用</option><option value="false">停用</option>')}
  ],'儲存規則版本');
- const select=$('leave_kind'),label=$('label');
- if(select&&label)select.addEventListener('change',()=>{label.value=choices.get(select.value)||'';});
+ const form=$('leave_kind').form,el=name=>form.elements.namedItem(name);
+ const select=el('leave_kind'),date=el('effective_from'),submit=form.querySelector('[type="submit"]'),
+  status=$('wfLeavePolicyStatus'),retry=$('wfLeavePolicyRetry');
+ const fields=['label','yearly_basis','balance_required','carryover_hours','approval_levels','requires_document','is_active'];
+ const scope=wfWorkspaceScope(),tenant=app.tenantId,acting=role(),snapshot=app.data,demo=app.mode==='demo';
+ const inScope=()=>form.isConnected&&scope===wfWorkspaceScope()&&app.data===snapshot&&role()===acting&&app.tab==='requests';
+ const drafts=new Map();
+ let load=null;
+ const key=(kind,day)=>kind+'|'+day;
+ wfLeavePolicyEditors.set(form,{canSave:(kind,day)=>inScope()&&load?.state==='ready'&&load.key===key(kind,day)});
+ const setDisabled=disabled=>{submit.disabled=disabled;for(const name of fields)el(name).disabled=disabled;};
+ const update=async()=>{
+  const kind=select.value,day=date.value,k=key(kind,day);
+  if(load?.key===k&&['ready','loading'].includes(load.state)&&inScope())return;
+  if(load?.state==='ready')drafts.set(load.key,new Map(fields.flatMap((name,index)=>{
+   const value=el(name).value;
+   return value===load.baseline[index]?[]:[[name,value]];
+  })));
+  const request=load={key:k,state:'loading'};
+  const current=()=>load===request&&inScope()&&key(select.value,date.value)===k;
+  setDisabled(true);retry.hidden=true;
+  for(const name of fields)el(name).value='';
+  if(!inScope()){status.textContent='企業資料已變更，請關閉後重新開啟規則表單。';request.state='error';return;}
+  if(!/^[a-z_]{2,40}$/.test(kind)||!wfValidWeeklyDate(day)){
+   status.textContent='請先選擇有效的假別和生效日期。';request.state='error';return;
+  }
+  status.textContent='正在讀取所選日期適用的假別規則…';
+  try{
+   const matching=row=>row.tenant_id===tenant&&row.leave_kind===kind&&wfValidWeeklyDate(row.effective_from)&&row.effective_from<=day;
+   const params=new URLSearchParams({select:'tenant_id,leave_kind,effective_from,'+fields.join(','),
+    tenant_id:'eq.'+tenant,leave_kind:'eq.'+kind,effective_from:'lte.'+day,order:'effective_from.desc',limit:'1'});
+   const rows=demo?(snapshot?.leavePolicies||[]).filter(matching).sort((a,b)=>b.effective_from.localeCompare(a.effective_from)).slice(0,1):
+    await query('wm_leave_policies',params.toString());
+   if(!current())return;
+   if(!Array.isArray(rows)||rows.length>1||rows.some(row=>!matching(row)))throw Error('假別版本不符');
+   const row=rows[0],defaults=[new Map(wfBuiltinLeaveChoices).get(kind)||'','calendar','true','0','1','false','true'];
+   if(row&&(!row.label||!['calendar','anniversary'].includes(row.yearly_basis)||
+     typeof row.balance_required!=='boolean'||typeof row.requires_document!=='boolean'||typeof row.is_active!=='boolean'||
+     !Number.isFinite(row.carryover_hours)||row.carryover_hours<0||row.carryover_hours>4000||
+     ![1,2,3].includes(row.approval_levels)))throw Error('假別版本資料不完整');
+   request.baseline=row?fields.map(name=>String(row[name])):defaults;
+   const draft=drafts.get(k);
+   fields.forEach((name,index)=>{el(name).value=draft?.get(name)??request.baseline[index];});
+   if(fields.some(name=>el(name).tagName==='SELECT'&&!el(name).value))throw Error('假別版本選項不完整');
+   status.textContent=row?(row.effective_from===day?'已載入同一天的版本；儲存會更新此版本。':
+    '已帶入 '+row.effective_from+' 的規則；儲存會建立所選日期的新版本。'):
+    '所選日期沒有先前版本，將建立新的假別規則。';
+   request.state='ready';setDisabled(false);
+  }catch{
+   if(!current())return;
+   request.state='error';status.textContent='無法確認此假別版本，未開放儲存。';retry.hidden=false;
+  }
+ };
+ select.addEventListener('change',update);
+ date.addEventListener('change',update);
+ retry.addEventListener('click',update);
+ void update();
 }
 function showLeaveGrantForm(){
  if(!(app.mode==='demo'||['owner','hr'].includes(role())))throw Error('只有企業負責人或人資可以核定額度');
