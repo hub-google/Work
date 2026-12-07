@@ -1684,6 +1684,8 @@ action=async function(name,data){
  if(!extraNames.has(name))return baseAction(name,data);
  if(app.busy)throw Error('上一個操作仍在處理中，請勿重複送出');
  if(name==='assign_branch')wfValidateBranchSupport(data);
+ const gpsConfig=name==='branch_gps'?wfBranchGpsConfig(data):null;
+ if(gpsConfig?.error)throw Error(gpsConfig.error.message);
  if(name==='period_adjustment'){
   const p=wfPeriodState();
   if(p.kind!=='closed'||p.closure.id!==data.closure_id||!Array.isArray(p.adjustments)||
@@ -1732,7 +1734,7 @@ action=async function(name,data){
    else if(name==='requirement')result=await insert('wm_staffing_requirements',{branch_id:data.branch_id,weekday:Number(data.weekday),starts_local:data.starts_local,ends_local:data.ends_local,needed:Number(data.needed)});
    else if(name==='assign_department')result=await patch('wm_members',data.member_id,{department_id:data.department_id||null});
    else if(name==='employee_status')result=await patch('wm_members',data.member_id,{status:data.status});
-   else if(name==='branch_gps')result=await patch('wm_branches',data.branch_id,{gps_required:data.gps_required===true||data.gps_required==='true',latitude:data.latitude===''?null:Number(data.latitude),longitude:data.longitude===''?null:Number(data.longitude),radius_m:Number(data.radius_m)});
+   else if(name==='branch_gps')result=await patch('wm_branches',data.branch_id,gpsConfig.values);
    else if(name==='withdraw')result=await rpc('wm_withdraw_request',{p_request:data.id});
    else if(name==='month_report')result=await rpc('wm_month_report',{p_tenant:tenant_id,p_year:Number(data.year),p_month:Number(data.month)});
    else if(name==='month_close')result=await rpc('wm_close_month',{p_tenant:tenant_id,p_year:Number(data.year),p_month:Number(data.month)});
@@ -1862,15 +1864,46 @@ function showEmployeeSettings(id){
     options(app.data.departments||[],d=>d.name,m.department_id)+'</select>'}
  ],'儲存部門');
 }
+function wfBranchGpsConfig(data){
+ const gps_required=data.gps_required===true||data.gps_required==='true';
+ const coordinate=value=>String(value??'').trim()===''?null:Number(value);
+ const latitude=coordinate(data.latitude),longitude=coordinate(data.longitude),radius_m=Number(data.radius_m);
+ const invalid=(field,message)=>({error:{field,message}});
+ if(gps_required&&(latitude===null||longitude===null))
+  return invalid(latitude===null?'latitude':'longitude','啟用強制定位前，請填寫門市的緯度與經度。');
+ if((latitude===null)!==(longitude===null))
+  return invalid(latitude===null?'latitude':'longitude','門市緯度與經度需一併填寫，或一併留空。');
+ if(latitude!==null&&(!Number.isFinite(latitude)||latitude < -90||latitude > 90))
+  return invalid('latitude','緯度須介於 −90 到 90 度。');
+ if(longitude!==null&&(!Number.isFinite(longitude)||longitude < -180||longitude > 180))
+  return invalid('longitude','經度須介於 −180 到 180 度。');
+ if(!Number.isInteger(radius_m)||radius_m<30||radius_m>5000)
+  return invalid('radius_m','允許半徑須為 30 到 5000 公尺的整數。');
+ return {values:{gps_required,latitude,longitude,radius_m}};
+}
 function showGpsSettings(id){
  const b=branch(id);if(!b)return;
  showExtraForm('定位打卡規則：'+b.name,'branch_gps',[
   {name:'branch_id',label:'分店',html:'<input id="branch_id" name="branch_id" type="hidden" value="'+esc(b.id)+'"><span>'+esc(b.name)+'</span>'},
   {name:'gps_required',label:'強制定位',html:selectField('gps_required','<option value="false" '+(!b.gps_required?'selected':'')+'>否</option><option value="true" '+(b.gps_required?'selected':'')+'>是</option>')},
-  {name:'latitude',label:'緯度',html:'<input id="latitude" name="latitude" type="number" step="any" value="'+esc(b.latitude??'')+'">'},
-  {name:'longitude',label:'經度',html:'<input id="longitude" name="longitude" type="number" step="any" value="'+esc(b.longitude??'')+'">'},
-  {name:'radius_m',label:'半徑（公尺）',html:input('radius_m','number',b.radius_m||200,'min="30" max="5000"'),wide:true}
+  {name:'latitude',label:'緯度',html:'<input id="latitude" name="latitude" type="number" min="-90" max="90" step="any" aria-describedby="wfGpsSettingsHint" value="'+esc(b.latitude??'')+'">'},
+  {name:'longitude',label:'經度',html:'<input id="longitude" name="longitude" type="number" min="-180" max="180" step="any" aria-describedby="wfGpsSettingsHint" value="'+esc(b.longitude??'')+'">'},
+  {name:'radius_m',label:'半徑（公尺）',html:input('radius_m','number',b.radius_m??200,'min="30" max="5000" step="1" required aria-describedby="wfGpsSettingsHint"')+
+   '<p class="muted" id="wfGpsSettingsHint" role="status"></p>',wide:true}
  ],'儲存打卡規則');
+ const toggle=$('gps_required'),latitude=$('latitude'),longitude=$('longitude'),radius=$('radius_m'),hint=$('wfGpsSettingsHint');
+ const fields=[latitude,longitude,radius];
+ const update=()=>{
+  const required=toggle.value==='true';
+  latitude.required=longitude.required=required;
+  const {error}=wfBranchGpsConfig({gps_required:required,latitude:latitude.value,longitude:longitude.value,radius_m:radius.value});
+  for(const field of fields)field.setCustomValidity(error?.field===field.name?error.message:'');
+  hint.textContent=error?.message||'';
+ };
+ for(const field of [toggle,...fields])for(const event of ['input','change'])field.addEventListener(event,update);
+ // The inline message announces the same issue without obscuring either coordinate.
+ for(const field of fields)field.addEventListener('invalid',event=>{update();if(hint.textContent)event.preventDefault();});
+ update();
 }
 let wfPeriodFormScope=null;
 function showPeriodAdjustment(id){

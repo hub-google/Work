@@ -191,6 +191,21 @@ export async function runAdminFeatureAcceptance({browser,account,company,foreign
    await shot('11-admin-branch-support-invalid-date',{target:form,mask:[form.locator('[name="member_id"]'),branch]});
    await p.locator('#overlay [data-action="closeModal"]').first().click();
   });
+  await check('門市定位：未填座標不得啟用強制定位（未儲存）',async()=>{
+   await nav(p,'settings');
+   await p.locator('[data-action="gpsEdit"]').first().click();
+   const form=p.locator('#overlay form[data-form="branch_gps"]');
+   const latitude=form.locator('#latitude'),longitude=form.locator('#longitude');
+   await form.locator('#gps_required').selectOption('true');
+   await latitude.fill('');await longitude.fill('');
+   await form.getByRole('button',{name:'儲存打卡規則'}).click();
+   await form.getByText('啟用強制定位前，請填寫門市的緯度與經度。',{exact:true}).waitFor();
+   assert.ok(await latitude.evaluate(el=>el.validity.valueMissing));
+   assert.ok(await longitude.evaluate(el=>el.validity.valueMissing));
+   assert.deepEqual(guard.blocked,[],'A coordinate-free rule must not reach the network');
+   await shot('12-admin-gps-required-needs-coordinates',{target:form,mask:[form.locator('input[name="branch_id"] + span')]});
+   await p.locator('#overlay [data-action="closeModal"]').first().click();
+  });
   assert.deepEqual(guard.blocked,[],'Unexpected request blocked by the read-only QA browser');
  }finally{await context.close();}
 }
