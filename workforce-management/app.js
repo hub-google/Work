@@ -4546,6 +4546,23 @@ function wfDetailFilterOptions(items,label,selected){
   return '<option value="'+esc(selected)+'" selected disabled>原篩選已不可用，請重新選擇</option>'+options(items,label);
  return options(items,label,selected);
 }
+function wfReportDepartmentOptions(branchId,selected){
+ let departments=app.data?.departments||[];
+ let label=d=>d.name;
+ if(app.mode==='real'&&wfAdminMode){
+  departments=departments.filter(d=>d.tenant_id===app.tenantId&&(!branchId||d.branch_id===branchId));
+  if(!branchId){
+   const duplicates=new Set(),seen=new Set();
+   for(const d of departments){
+    if(seen.has(d.name))duplicates.add(d.name);
+    seen.add(d.name);
+   }
+   const branches=new Map((app.data?.branches||[]).filter(b=>b.tenant_id===app.tenantId).map(b=>[b.id,b.name]));
+   label=d=>duplicates.has(d.name)&&branches.has(d.branch_id)?d.name+' · '+branches.get(d.branch_id):d.name;
+  }
+ }
+ return '<option value="">全部</option>'+wfDetailFilterOptions(departments,label,selected);
+}
 function wfReportLeaveOptions(through,selected){
  const defaults=new Map([['annual','特休'],['personal','事假'],['sick','病假'],['other','其他假']]);
  const policies=app.data?.leavePolicies||[];
@@ -5030,8 +5047,9 @@ reports=function(){
   '<div class="field"><label for="detailTo">迄日</label><input type="date" id="detailTo" value="'+esc(saved?.to??today())+'"></div>'+
   '<div class="field"><label for="detailBranch">分店</label><select id="detailBranch"><option value="">全部</option>'+
   wfDetailFilterOptions(app.data.branches||[],x=>x.name,saved?.branchId)+'</select></div>'+
-  '<div class="field"><label for="detailDepartment">部門</label><select id="detailDepartment"><option value="">全部</option>'+
-  wfDetailFilterOptions(app.data.departments||[],x=>x.name,saved?.departmentId)+'</select></div>'+
+  '<div class="field"><label for="detailDepartment">部門</label><select id="detailDepartment">'+
+  wfReportDepartmentOptions(saved?.branchId,saved?.departmentId)+'</select>'+
+  (app.mode==='real'&&wfAdminMode?'<span class="muted">部門依所選分店列出；換店後請確認原部門。</span>':'')+'</div>'+
   '<div class="field"><label for="detailMember">員工</label><select id="detailMember"><option value="">全部</option>'+
   wfDetailFilterOptions(me,x=>x.display_name,saved?.memberId)+'</select></div>'+
   '<div class="field"><label for="detailJobTitle">職稱</label><input id="detailJobTitle" maxlength="80" list="detailJobTitles" placeholder="全部職稱" value="'+esc(saved?.jobTitle||'')+'">'+
@@ -5064,8 +5082,13 @@ reports=function(){
 for(const event of ['input','change'])$('appContent').addEventListener(event,e=>{
  if(!['detailFrom','detailTo','detailBranch','detailDepartment','detailMember','detailJobTitle','detailMode','detailLeaveKind'].includes(e.target.id))return;
  const c=wfReportDetailCriteria(),leave=$('detailLeaveField'),choice=$('detailLeaveKind');
- if(choice&&app.mode==='real'&&wfAdminMode&&(e.target.id==='detailTo'||e.target.id==='detailMode'))
-  choice.innerHTML=wfReportLeaveOptions(c.to,choice.value);
+ if(app.mode==='real'&&wfAdminMode){
+  if(choice&&(e.target.id==='detailTo'||e.target.id==='detailMode'))
+   choice.innerHTML=wfReportLeaveOptions(c.to,choice.value);
+  const department=$('detailDepartment');
+  if(department&&e.target.id==='detailBranch')
+   department.innerHTML=wfReportDepartmentOptions(c.branchId,c.departmentId);
+ }
  app.attendanceDetailDraft={scope:wfWorkspaceScope(),role:role(),
   values:{...c,leaveKind:choice?.value.trim()||''}};
  if(leave)leave.hidden=c.mode!=='leave';

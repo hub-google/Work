@@ -40,6 +40,21 @@ async function readonlyRoute(context,company,forward){
   if(result.error)throw result.error;
   return result.tenant;
  };
+ const departmentResult=context.waitForEvent('response',response=>{
+  const u=new URL(response.url());
+  return u.origin===api&&u.pathname==='/rest/v1/wm_departments'&&
+   response.request().method()==='GET'&&u.searchParams.get('select')==='*';
+ }).then(async response=>{
+  const tenant=await verifiedTenant(),rows=await response.json();
+  assert.ok(response.ok()&&Array.isArray(rows)&&rows.every(r=>r.tenant_id===tenant&&
+   /^[a-f0-9-]{36}$/i.test(r.id)&&/^[a-f0-9-]{36}$/i.test(r.branch_id)));
+  return {rows:rows.map(({id,branch_id})=>({id,branch_id}))};
+ }).catch(error=>({error}));
+ const verifiedDepartments=async()=>{
+  const result=await departmentResult;
+  if(result.error)throw result.error;
+  return result.rows;
+ };
  async function handle(route,u,m,path){
   const req=route.request();
   if(u.origin===pages&&path.startsWith('/Work/')&&['GET','HEAD'].includes(m))return forward(route);
@@ -159,7 +174,7 @@ async function readonlyRoute(context,company,forward){
    try{await route.abort();}catch{}
   }
  });
- return {blocked,observed,verifiedTenant};
+ return {blocked,observed,verifiedTenant,verifiedDepartments};
 }
 
 export async function runAdminFeatureAcceptance({browser,account,company,foreignCompany,out,check,forward=route=>route.continue()}){
@@ -459,6 +474,29 @@ export async function runAdminFeatureAcceptance({browser,account,company,foreign
    const field=form.locator('.field').filter({has:p.locator('#department_id')});
    await shot('22-admin-department-home-branch',{target:field,mask:[form.locator('#department_id')]});
    await form.getByRole('button',{name:'取消'}).click();
+  });
+  await check('企業出勤明細：部門選單遵守所選分店（唯讀）',async()=>{
+   await nav(p,'reports');
+   const source=await guard.verifiedDepartments(),branch=p.locator('#detailBranch'),dept=p.locator('#detailDepartment');
+   const branches=(await branch.locator('option').evaluateAll(nodes=>nodes.map(row=>row.value))).filter(Boolean);
+   assert.ok(branches.length>=2);
+   await dept.selectOption('');
+   for(const id of branches.slice(0,2)){
+    await branch.selectOption(id);
+    const ids=await dept.locator('option:not(:disabled)').evaluateAll(nodes=>nodes.map(row=>row.value).sort());
+    assert.deepEqual(ids,['',...source.filter(row=>row.branch_id===id).map(row=>row.id)].sort());
+   }
+   const first=source.find(row=>branches.includes(row.branch_id));
+   if(first){
+    await branch.selectOption(first.branch_id);
+    await dept.selectOption(first.id);
+    await branch.selectOption(branches.find(id=>id!==first.branch_id));
+    assert.equal(await dept.inputValue(),first.id);
+    assert.equal(await dept.locator('option:checked').isDisabled(),true);
+    assert.equal(await p.locator('[data-extra="exportAttendanceDetail"]').isDisabled(),true);
+   }
+   await shot('23-admin-report-branch-department',{target:p.locator('#appContent .field').filter({has:p.locator('#detailDepartment')}),
+    mask:[dept]});
   });
   assert.deepEqual(guard.blocked,[],'Unexpected request blocked by the read-only QA browser');
  }finally{await context.close();}
