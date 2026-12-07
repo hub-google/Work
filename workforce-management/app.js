@@ -68,7 +68,10 @@ function wfMiniOpenRequestedTab(){
  const target=new URLSearchParams(location.search).get('tab');
  const qr=new URLSearchParams(location.search).get('wqr');
  if(qr&&/^[0-9a-f]{48}$/i.test(qr)){app.qrToken=qr;app.miniRequestedTab='qr';}
- else if(target&&wfMiniMenuTabs.has(target))app.miniRequestedTab=target;
+ else if(target&&wfMiniMenuTabs.has(target)){
+  app.miniRequestedTab=target;
+  if(target==='schedule'&&new URLSearchParams(location.search).get('section')==='swap')app.miniRequestedSection='swap';
+ }
 }
 const TABS={
  overview:['工作總覽','掌握團隊今天的排班、打卡及待審事項。'],
@@ -3986,7 +3989,7 @@ async function connectWorkforceLine(){
  // The edge function independently verifies the LINE token and current Supabase employee membership.
  const result=await lineEndpoint({action:'bind',tenant_id:app.tenantId,id_token:idToken,
   channel_type:wfMiniMode?'mini':'login',channel_env:wfMiniMode?wfMiniEnvironment:null});
- if(result.linked){banner('LINE 身分驗證與員工綁定完成');await refreshLineStatus();}
+ if(result.linked){wfMiniMenuContext='';banner('LINE 身分驗證與員工綁定完成');await refreshLineStatus();if(wfMiniMode)void wfSyncMiniMenu();}
 }
 if(wfMiniMode){
  wfMiniBanner('正在開啟工作怪獸…',wfPublishedMiniUrl);
@@ -5925,6 +5928,19 @@ document.addEventListener('click',async event=>{
 
 
 /* Separate product surfaces. Existing database authorizations remain unchanged. */
+let wfMiniMenuContext='';
+async function wfSyncMiniMenu(){
+ if(!wfMiniMode||!wfMiniClientReady||wfMiniEnvironment!=='published'||!app.token||!app.data||!window.liff)return;
+ const key=wfWorkspaceScope()+'|'+role();
+ if(wfMiniMenuContext===key)return;
+ const token=window.liff.getIDToken();if(!token)return;
+ wfMiniMenuContext=key;
+ try{
+  const result=await lineEndpoint({action:'sync_menu',tenant_id:app.tenantId,channel_env:'published',id_token:token});
+  if(wfMiniMenuContext!==key||key!==wfWorkspaceScope()+'|'+role())return;
+  if(result.linked===false)banner('請在「LINE 帳號綁定」完成設定，聊天室將顯示適合你的功能。');
+ }catch{/* A menu refresh must not interrupt normal attendance and applications. */}
+}
 function wfSurfaceTabs(){
  const manages=app.mode==='demo'||(app.token&&app.data&&manager());
  if(wfMiniMode){
@@ -6000,6 +6016,7 @@ render=function(){
   $('pageDescription').textContent=({schedule:'設定班型、人力需求與排班規則。',requests:'設定假別、審核層級及員工假期額度。',anomalies:'設定出勤異常判定與提醒規則。',qr:'設定門市 QR 打卡規則。',line:'查看企業 LINE 通知發送狀況。'})[app.tab];
  }
  if(wfMiniMode){
+  void wfSyncMiniMenu();
   const own=(app.data.members||[]).find(m=>m.user_id===app.user?.id&&m.tenant_id===app.tenantId);
   if(app.tab==='overview'&&!manager()){
    const todayKey=today(),shifts=(app.data.shifts||[]).filter(x=>x.member_id===own?.id&&x.status==='published'&&taiDay(x.starts_at)===todayKey);
@@ -6018,6 +6035,10 @@ render=function(){
    }
   }
   main.querySelectorAll('[data-wf-availability="cutoff"]').forEach(b=>b.remove());
+  if(app.tab==='schedule'&&app.miniRequestedSection==='swap'){
+   app.miniRequestedSection=null;
+   [...main.querySelectorAll('.panel')].find(p=>p.querySelector('.section-title h2')?.textContent.trim()==='換班／代班申請')?.scrollIntoView({block:'start'});
+  }
   if(!manager())for(const p of main.querySelectorAll('.panel'))if(p.querySelector('.section-title h2')?.textContent.includes('自動排班建議'))p.remove();
  }
 };

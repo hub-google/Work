@@ -126,3 +126,11 @@ test('Public marketing, enterprise administration and LINE are separate surfaces
  assert.match(client,/wfEmployeeEntry\(\{invite:result\.token\}\)/);
  assert.match(client,/員工請使用 LINE/);
 });
+
+test('Role menus only link to a verified member and do not grant permission',()=>{
+ assert.match(edge,/if\(action==="sync_menu"\)/);
+ assert.match(edge,/links\[0\]\.line_sub!==verified\.sub\|\|links\[0\]\.user_id!==actor/);
+ assert.match(edge,/syncMemberMenu\(verified\.sub,m\.role\)/);
+ assert.match(client,/function wfSyncMiniMenu/);
+ assert.match(client,/miniRequestedSection==='swap'/);
+});

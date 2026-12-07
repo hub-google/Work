@@ -78,6 +78,51 @@ async function lineValidate(token:string,type:string="login",env:string="develop
    ||Number(line.exp||0)*1000<=Date.now())throw new Error("LINE_IDENTITY_INVALID");
  return {sub:String(line.sub),channelId};
 }
+// Only authenticated, LINE-verified members can request their own chat menu.
+const MENU_PREFIX="工作怪獸-published-";
+const menuIdPattern=/^richmenu-[a-f0-9]{32}$/i;
+let menuCache:{until:number,ids:Record<string,string>}|null=null;
+async function oa(path:string,method="GET"){
+ const response=await fetch("https://api.line.me/v2/bot/"+path,{method,headers:{Authorization:"Bearer "+WORK_OA_TOKEN}});
+ if(response.status===404)return null;
+ if(!response.ok)throw new Error("LINE_MENU_UNAVAILABLE");
+ return await response.json().catch(()=>({}));
+}
+async function currentMenuIds(){
+ if(menuCache&&menuCache.until>Date.now())return menuCache.ids;
+ const result=await oa("richmenu/list"),ids:Record<string,string>={};
+ for(const menu of result?.richmenus||[]){
+  for(const role of ["employee","manager"]){
+   if(menu.name===MENU_PREFIX+role+"-v2"&&menuIdPattern.test(menu.richMenuId)&&
+      Array.isArray(menu.areas)&&menu.areas.length===6&&menu.areas.every((a:any)=>
+       a.action?.type==="uri"&&String(a.action.uri||"").startsWith("https://miniapp.line.me/2012649406-KzlLEZT6?tab=")))ids[role]=menu.richMenuId;
+  }
+ }
+ menuCache={until:Date.now()+60000,ids};return ids;
+}
+async function syncMemberMenu(sub:string,role:string){
+ if(!WORK_OA_TOKEN)return false;
+ const ids=await currentMenuIds();
+ const desired=ids[["owner","hr","manager"].includes(role)?"manager":"employee"];
+ if(!desired)return false;
+ const path="user/"+encodeURIComponent(sub)+"/richmenu";
+ const current=await oa(path);
+ if(current?.richMenuId===desired)return true;
+ if(current?.richMenuId){
+  const old=await oa("richmenu/"+encodeURIComponent(current.richMenuId));
+  if(old&&!String(old.name||"").startsWith("工作怪獸-"))return false;
+ }
+ await oa(path+"/"+desired,"POST");
+ return (await oa(path))?.richMenuId===desired;
+}
+async function unlinkMemberMenu(sub:string){
+ if(!WORK_OA_TOKEN||!/^U[0-9a-f]{32}$/i.test(sub))return;
+ const path="user/"+encodeURIComponent(sub)+"/richmenu";
+ const current=await oa(path);
+ if(!current?.richMenuId)return;
+ const menu=await oa("richmenu/"+encodeURIComponent(current.richMenuId));
+ if(menu&&String(menu.name||"").startsWith("工作怪獸-"))await oa(path,"DELETE");
+}
 async function sendBatch(tenant:string,limit:number){
     const claimed=await db("rpc/wm_line_claim","POST",{p_tenant:tenant,p_limit:Math.min(10,Math.max(1,Number(limit)||5))});
    const results:Record<string,unknown>[]=[];
@@ -140,6 +185,17 @@ Deno.serve(async req=>{
     liffId:LIFF_ID||null,miniLiffId:MINI_CHANNELS.developing.liffId,
     miniConfigured:true,miniEnvironments},origin);
   }
+  if(action==="sync_menu"){
+   if(String(input.channel_env||"")!=="published")return respond(200,{menuSynced:false},origin);
+   const verified=await lineValidate(String(input.id_token||""),"mini","published");
+   const links=await db("wm_line_links?select=line_sub,user_id&tenant_id=eq."+
+    encodeURIComponent(tenant)+"&member_id=eq."+encodeURIComponent(m.id)+"&revoked_at=is.null&limit=1");
+   if(!links?.length||links[0].line_sub!==verified.sub||links[0].user_id!==actor)
+    return respond(200,{linked:false,menuSynced:false},origin);
+   let synced=false;
+   try{synced=await syncMemberMenu(verified.sub,m.role);}catch{/* Menu errors cannot block daily work. */}
+   return respond(200,{linked:true,menuSynced:synced},origin);
+  }
   if(action==="bind"){
    const verified=await lineValidate(String(input.id_token||""),String(input.channel_type||"login"),String(input.channel_env||"developing"));
    // Keep existing OA recipients stable: LINE user IDs from different providers may differ.
@@ -156,8 +212,11 @@ Deno.serve(async req=>{
    return respond(200,{linked:true,mode:"platform"},origin);
   }
   if(action==="unbind"){
+   const links=await db("wm_line_links?select=line_sub,user_id&tenant_id=eq."+encodeURIComponent(tenant)+
+    "&member_id=eq."+encodeURIComponent(m.id)+"&revoked_at=is.null&limit=1");
    await db("wm_line_links?tenant_id=eq."+encodeURIComponent(tenant)+
     "&member_id=eq."+encodeURIComponent(m.id),"PATCH",{revoked_at:new Date().toISOString()});
+   if(links?.[0]?.user_id===actor)try{await unlinkMemberMenu(links[0].line_sub);}catch{/* Unbinding must still succeed. */}
    return respond(200,{linked:false},origin);
   }
   if(action==="flush"){
