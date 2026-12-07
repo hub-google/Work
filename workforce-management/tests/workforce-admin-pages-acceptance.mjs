@@ -17,7 +17,7 @@ const waitEnabled=(p,selector)=>p.waitForFunction(s=>document.querySelector(s)?.
 
 async function readonlyRoute(context,company,forward){
  const blocked=[];
- const observed={quota:[],month:0};
+ const observed={quota:[],month:0,scheduleRule:null};
  // Do not forward workflow data reads until the authenticated tenant list proves
  // this account is isolated to the named QA enterprise.
  const tenantResult=context.waitForEvent('response',response=>{
@@ -60,6 +60,19 @@ async function readonlyRoute(context,company,forward){
     assert.equal(params.p_tenant,await verifiedTenant(),'Read RPC must use the expected QA enterprise');
     if(path.endsWith('/wm_leave_balances'))observed.quota.push([params.p_tenant,params.p_member,params.p_on]);
     return forward(route);
+   }
+   if(path==='/rest/v1/wm_schedule_rules'&&m==='GET'){
+    const tenant=await verifiedTenant(),q=u.searchParams,cutoff=q.get('effective_from');
+    assert.equal(q.get('tenant_id'),'eq.'+tenant);
+    assert.equal(q.get('order'),'effective_from.desc');
+    assert.equal(q.get('limit'),'1');
+    // Allow for a Taipei midnight crossed during the in-flight workspace load.
+    const day=cutoff?.slice(4);
+    assert.ok(cutoff?.startsWith('lte.')&&[dateShift(-1),dateShift(0)].includes(day));
+    const previousDay=new Date(Date.parse(day+'T12:00:00Z')-86400000).toISOString().slice(0,10);
+    observed.scheduleRule={tenant_id:tenant,effective_from:previousDay,min_rest_minutes:0,
+     max_shift_minutes:540,max_week_minutes:2880};
+    return route.fulfill({headers:{'access-control-allow-origin':pages},json:[observed.scheduleRule]});
    }
    if(path==='/rest/v1/wm_attendance_anomalies'&&['GET','HEAD'].includes(m)){
     blocked.push(m+' '+path+' (not needed for enterprise policy)');
@@ -273,6 +286,22 @@ export async function runAdminFeatureAcceptance({browser,account,company,foreign
    await shot('15-admin-anomaly-rules-without-case-read',{target:form});
    await p.locator('#overlay [data-action="closeModal"]').first().click();
    assert.deepEqual(guard.blocked,[],'The enterprise settings view must not request employee anomaly cases or write');
+  });
+  await check('企業排班規則：依台灣日期顯示仍生效舊版（模擬資料，未儲存）',async()=>{
+   await nav(p,'schedule');
+   const rule=guard.observed.scheduleRule;
+   assert.ok(rule&&rule.tenant_id===tenant);
+   const header=p.getByRole('heading',{name:'企業排班休息與工時規則',exact:true});
+   const panel=p.locator('#appContent .panel').filter({has:header});
+   await panel.getByText(rule.effective_from,{exact:true}).waitFor();
+   assert.equal(await panel.getByText('540 分鐘',{exact:true}).count(),1);
+   assert.equal(await panel.getByText('2880 分鐘',{exact:true}).count(),1);
+   await shot('17-admin-simulated-active-schedule-rule',{target:panel});
+   await panel.locator('[data-extra="showScheduleRules"]').click();
+   const ruleForm=p.locator('#overlay form[data-form="schedule_rules"]');
+   assert.equal(await ruleForm.locator('#effective_from').inputValue(),rule.effective_from);
+   assert.equal(await ruleForm.locator('#max_shift_minutes').inputValue(),'540');
+   await ruleForm.getByRole('button',{name:'取消'}).click();
   });
   assert.deepEqual(guard.blocked,[],'Unexpected request blocked by the read-only QA browser');
  }finally{await context.close();}

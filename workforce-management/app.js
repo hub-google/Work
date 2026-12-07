@@ -181,7 +181,7 @@ async function reload(silent=false){
    if(obsolete())return restart();
    if(!tenants.some(t=>t.id===tenant))tenant=tenants[0]?.id||'';
    if(tenant){
-    const p='tenant_id=eq.'+encodeURIComponent(tenant);
+    const p='tenant_id=eq.'+encodeURIComponent(tenant),scheduleRuleDay=today();
     const [branches,members,shifts,punches,requests,entitlements,availability,departments,templates,requirements,notifications,corrections,leavePolicies,attendanceRuleRows,requestDocs,scheduleRuleRows,memberBranches,qrSettings,leaveCancellations,availabilityPolicy,leaveAmendments]=await Promise.all([
      query('wm_branches','select=*&'+p+'&order=name'),query('wm_members','select=id,tenant_id,branch_id,user_id,display_name,employee_code,role,employment_type,status,created_at,department_id,reports_to,job_title,hired_on,left_on,skills&'+p+'&order=employee_code'),
      query('wm_shifts','select=*&'+p+'&order=starts_at.desc&limit=600'),query('wm_punches','select=*&'+p+'&order=punched_at.desc&limit=600'),
@@ -191,7 +191,8 @@ async function reload(silent=false){
      query('wm_notifications','select=*&'+p+'&order=created_at.desc&limit=200'),
      query('wm_attendance_adjustments','select=*&'+p+'&limit=300'),query('wm_leave_policies','select=*&'+p+'&order=effective_from.desc'),
      query('wm_attendance_rules','select=*&'+p+'&limit=1'),query('wm_request_documents','select=*&'+p+'&order=created_at.desc&limit=300'),
-     query('wm_schedule_rules','select=*&'+p+'&order=effective_from.desc&limit=10'),
+     // Filter by Taiwan's date before applying the result limit, just as the scheduling rule is enforced.
+     query('wm_schedule_rules','select=*&'+p+'&effective_from=lte.'+scheduleRuleDay+'&order=effective_from.desc&limit=1'),
      query('wm_member_branches','select=*&'+p+'&order=active_from.desc'),
      query('wm_branch_qr_settings','select=*&'+p),
      call('/rest/v1/rpc/wm_list_leave_cancellations','POST',{p_tenant:tenant},app.token),
@@ -206,7 +207,7 @@ async function reload(silent=false){
     }
     data={tenant:tenants.find(t=>t.id===tenant),branches,members,shifts,punches,requests,
       entitlements,availability,departments,templates,requirements,notifications,
-      corrections,leavePolicies,attendanceRules:attendanceRuleRows[0]||null,requestDocs,scheduleRules:scheduleRuleRows.find(x=>x.effective_from<=today())||null,memberBranches,qrSettings,leaveCancellations,availabilityPolicy,leaveAmendments,
+      corrections,leavePolicies,attendanceRules:attendanceRuleRows[0]||null,requestDocs,scheduleRules:scheduleRuleRows.find(x=>x.tenant_id===tenant&&x.effective_from<=scheduleRuleDay)||null,memberBranches,qrSettings,leaveCancellations,availabilityPolicy,leaveAmendments,
       leaveBalances:{},requestStages:[],server_at:new Date().toISOString()};
     const selected=wfSelectMember(members,app.focusMember,mode,tenant,userId);
     if(selected){
