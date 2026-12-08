@@ -110,3 +110,9 @@
 
 65. [20261208071808_workforce_line_sql_gateway.sql](./migrations/20261208071808_workforce_line_sql_gateway.sql) — LINE SQL gateway、Vault、事件驅動 pg_net 佇列。
 66. [20261208072127_workforce_line_retire_edge_dispatch.sql](./migrations/20261208072127_workforce_line_retire_edge_dispatch.sql) — 停止原五分鐘 Edge 排程與舊 claim/ack 授權。新環境需安全設定工作怪獸專用 Vault secret，再由可信資料庫管理員執行 `wm_private.wm_line_activate()`。
+
+## 職位與組織班表可見權限（2026-12-08）
+
+- 在既有組織／LINE 遷移之後執行 [`20261208150700_workforce_position_schedule_visibility.sql`](./migrations/20261208150700_workforce_position_schedule_visibility.sql)、[`20261208151000_workforce_schedule_legacy_manager_visibility.sql`](./migrations/20261208151000_workforce_schedule_legacy_manager_visibility.sql)，兩份均已透過 Supabase migration 套用共用資料庫。
+- 私有 schema 保存規則、版本與歷史；設定／預覽僅 owner、HR；正式班表查詢仍限制在職本人與同企業已發布班次。不修改原本管理班表寫入及簽核授權。既有企業未啟用新規則時沿用舊設定，主管仍保留管理範圍；首次啟用後未匹配的一般員工預設僅本人。明確禁止優先，本人始終可見。
+- 已使用隔離 QA 企業在 rollback 交易測試跨單位、職位過濾、禁止、負責人、主管、競爭版本、跨企業、員工無設定/預覽權、班表 RPC 與本人模式；未保存任何 QA 規則。
