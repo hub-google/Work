@@ -29,8 +29,9 @@ jobs:
           npx playwright install --with-deps chromium
       - name: 真實資料庫及本次版本 Chromium 驗收
         run: |
+          (cd workforce-management && node cf-pages-build.mjs)
           mkdir -p /tmp/work-line-test
-          ln -s "$GITHUB_WORKSPACE/workforce-management" /tmp/work-line-test/Work
+          ln -s "$GITHUB_WORKSPACE/workforce-management/dist" /tmp/work-line-test/Work
           python3 -m http.server 4173 --bind 127.0.0.1 --directory /tmp/work-line-test >/tmp/work-line-http.log 2>&1 &
           for i in $(seq 1 15); do curl -fsS http://127.0.0.1:4173/Work/ >/dev/null && break; sleep 1; done
           WORK_TEST_BASE=http://127.0.0.1:4173/Work/ node workforce-management/tests/workforce-line-rpc-browser.mjs
