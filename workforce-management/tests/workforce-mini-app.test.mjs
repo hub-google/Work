@@ -188,3 +188,15 @@ test('Trial status and sign-in entry are not duplicated across workspaces',()=>{
   assert.ok(html.includes('共用示範資料'));
  }
 });
+
+
+test('Trial setup is locally editable and location requires an explicit click',()=>{
+ const app=src('../app.js');
+ assert.ok(app.includes("['qr_setting','attendance_rule','branch_gps'].includes(name))return wfTrialSave"));
+ assert.ok(app.includes('wfTrialApply(data)'));
+ assert.ok(app.includes("locate.addEventListener('click'"));
+ assert.ok(app.includes('navigator.geolocation.getCurrentPosition(pos=>'));
+ assert.ok(app.includes('if(!active())return;'));
+ assert.ok(app.includes('data-trial-line="send"'));
+ assert.ok(app.includes("if(!btn||app.mode!=='demo'||app.tab!=='line')return"));
+});

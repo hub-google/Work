@@ -156,6 +156,26 @@ async function renewSession(){
  try{return await wfRenewInFlight;}
  finally{wfRenewInFlight=null;}
 }
+// Trial configuration is isolated in this page's memory, never sent to a server.
+const wfTrialSetup={qr:new Map(),gps:new Map(),attendance:null,line:{linked:8,pending:6,sent:24,skipped:2,rows:[]}};
+function wfTrialApply(data){
+ if(!data)return;
+ data.branches=(data.branches||[]).map(b=>({...b,...wfTrialSetup.gps.get(b.id)}));
+ data.qrSettings=[...(data.qrSettings||[]).filter(q=>!wfTrialSetup.qr.has(q.branch_id)),...wfTrialSetup.qr.values()];
+ if(wfTrialSetup.attendance)data.attendanceRules={...data.attendanceRules,...wfTrialSetup.attendance};
+}
+function wfTrialSave(name,data,gpsConfig){
+ if(name==='qr_setting'||name==='branch_gps'){
+  if(!branch(data.branch_id))throw Error('請選擇示範門市');
+  if(name==='qr_setting')wfTrialSetup.qr.set(data.branch_id,{branch_id:data.branch_id,enabled:data.enabled==='true',allow_gps_replacement:data.allow_gps_replacement==='true'});
+  else wfTrialSetup.gps.set(data.branch_id,gpsConfig.values);
+ }else{
+  const grace=Number(data.grace_minutes),sla=Number(data.anomaly_sla_hours);
+  if(!Number.isInteger(grace)||grace<0||grace>120||!Number.isInteger(sla)||sla<1||sla>720||!/^([01]\d|2[0-3]):[0-5]\d$/.test(data.quiet_from)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(data.quiet_until))throw Error('請確認分鐘、處理期限及靜音時間');
+  wfTrialSetup.attendance={grace_minutes:grace,anomaly_sla_hours:sla,quiet_from:data.quiet_from,quiet_until:data.quiet_until};
+ }
+ wfTrialApply(app.data);closeModal();render();banner('試用設定已儲存（僅本頁，不影響企業資料）');
+}
 async function demo(action='snapshot',data={}){return call('/rest/v1/rpc/wm_demo_api','POST',{p_action:action,p_data:data});}
 async function query(table,params=''){return call('/rest/v1/'+table+'?'+params,'GET',null,app.token);}
 async function reload(silent=false){
@@ -175,6 +195,7 @@ async function reload(silent=false){
     call('/rest/v1/rpc/wm_demo_schedule_api','POST',{p_action:'snapshot',p_data:{}}),
     call('/rest/v1/rpc/wm_demo_branch_support','POST',{p_action:'snapshot',p_data:{}})]);
    data={...snapshot,...leaveSnapshot,...anomalySnapshot,scheduleRules,memberBranches};
+   wfTrialApply(data);
   }
   else if(app.token){
    tenants=await query('wm_tenants','select=id,name,is_demo&order=name');
@@ -1739,6 +1760,7 @@ action=async function(name,data){
  if(name==='assign_branch')wfValidateBranchSupport(data);
  const gpsConfig=name==='branch_gps'?wfBranchGpsConfig(data):null;
  if(gpsConfig?.error)throw Error(gpsConfig.error.message);
+ if(app.mode==='demo'&&['qr_setting','attendance_rule','branch_gps'].includes(name))return wfTrialSave(name,data,gpsConfig);
  const templateConfig=name==='template'?wfShiftTemplateConfig(data):null;
  if(templateConfig?.error)throw Error(templateConfig.error.message);
  if(name==='leave_policy')wfCheckLeavePolicyEditor(data);
@@ -2018,6 +2040,7 @@ function showGpsSettings(id){
  showExtraForm('定位打卡規則：'+b.name,'branch_gps',[
   {name:'branch_id',label:'分店',html:'<input id="branch_id" name="branch_id" type="hidden" value="'+esc(b.id)+'"><span>'+esc(b.name)+'</span>'},
   {name:'gps_required',label:'強制定位',html:selectField('gps_required','<option value="false" '+(!b.gps_required?'selected':'')+'>否</option><option value="true" '+(b.gps_required?'selected':'')+'>是</option>')},
+  {name:'wfGpsLocate',label:'門市位置',wide:true,html:'<button type="button" class="btn" id="wfGpsLocate">◎ 取得目前位置</button><p class="muted" id="wfGpsLocateStatus" role="status">'+(app.mode==='demo'?'試用定位只保留在本頁，不會上傳。':'請在門市現場操作，允許瀏覽器定位後自動填入。')+'</p>'},
   {name:'latitude',label:'緯度',html:'<input id="latitude" name="latitude" type="number" min="-90" max="90" step="any" aria-describedby="wfGpsSettingsHint" value="'+esc(b.latitude??'')+'">'},
   {name:'longitude',label:'經度',html:'<input id="longitude" name="longitude" type="number" min="-180" max="180" step="any" aria-describedby="wfGpsSettingsHint" value="'+esc(b.longitude??'')+'">'},
   {name:'radius_m',label:'半徑（公尺）',html:input('radius_m','number',b.radius_m??200,'min="30" max="5000" step="1" required aria-describedby="wfGpsSettingsHint"')+
@@ -2035,6 +2058,22 @@ function showGpsSettings(id){
  for(const field of [toggle,...fields])for(const event of ['input','change'])field.addEventListener(event,update);
  // The inline message announces the same issue without obscuring either coordinate.
  for(const field of fields)field.addEventListener('invalid',event=>{update();if(hint.textContent)event.preventDefault();});
+ const locate=$('wfGpsLocate'),status=$('wfGpsLocateStatus'),form=locate.closest('form');
+ locate.addEventListener('click',()=>{
+  if(!navigator.geolocation){status.textContent='此瀏覽器不支援定位，請手動輸入。';return;}
+  locate.disabled=true;status.textContent='正在取得位置，請允許瀏覽器使用定位…';
+  const active=()=>form.isConnected&&$('wfGpsLocate')===locate;
+  navigator.geolocation.getCurrentPosition(pos=>{
+   if(!active())return;
+   latitude.value=String(pos.coords.latitude);longitude.value=String(pos.coords.longitude);update();
+   status.textContent='已填入目前位置（估計誤差 '+Math.ceil(pos.coords.accuracy)+' 公尺）。請確認門市位置後再儲存。';
+   locate.disabled=false;
+  },error=>{
+   if(!active())return;
+   status.textContent=({1:'定位權限遭拒絕，請在瀏覽器網站設定允許位置存取後重試。',2:'目前無法取得位置，請確認裝置定位功能已開啟。',3:'定位逾時，請移至訊號較佳處重試。'})[error.code]||'定位失敗，仍可手動輸入。';
+   locate.disabled=false;
+  },{enableHighAccuracy:true,timeout:15000,maximumAge:0});
+ });
  update();
 }
 let wfPeriodFormScope=null;
@@ -3104,7 +3143,7 @@ function wfAttendanceRulesPanel(){
   '<p>容許時間：'+esc(rule.grace_minutes??5)+' 分鐘；處理期限：'+esc(rule.anomaly_sla_hours??48)+
   ' 小時；提醒靜音時段：'+esc(rule.quiet_from||'22:00')+'–'+esc(rule.quiet_until||'08:00')+'</p>'+
   '<div class="notice">異常只比對原始打卡與已發布班表，不會修改打卡、判定法定加班或自動扣薪。已核准且涵蓋整班的請假不列缺卡。</div>',
-  app.mode==='real'&&['owner','hr'].includes(role())?'<button class="btn small" data-extra="anomalyRule">設定出勤規則</button>':'');
+  (app.mode==='demo'||(app.mode==='real'&&['owner','hr'].includes(role())))?'<button class="btn small" data-extra="anomalyRule">設定出勤規則</button>':'');
 }
 function renderAttendanceCases(){
  if(wfAdminMode){
@@ -3166,7 +3205,7 @@ function showAnomalyResolve(id){
  ],'確認結案');
 }
 function showAnomalyRule(){
- if(app.mode!=='real'||!['owner','hr'].includes(role()))throw Error('僅企業負責人或人資可以設定');
+ if(app.mode!=='demo'&&(app.mode!=='real'||!['owner','hr'].includes(role())))throw Error('僅企業負責人或人資可以設定');
  const a=app.data.attendanceRules||{};
  showExtraForm('出勤異常偵測規則','attendance_rule',[
   {name:'grace_minutes',label:'遲到／早退容許分鐘',html:input('grace_minutes','number',a.grace_minutes??5,'min="0" max="120"')},
@@ -4268,6 +4307,15 @@ render=function(){
  priorLineRender();
  if(!app.data||app.tab!=='line')return;
  heading();
+ if(app.mode==='demo'){
+  const d=wfTrialSetup.line;
+  $('appContent').innerHTML=panel('LINE 通知中心',
+   '<p class="muted">以下是虛構的通知紀錄。可模擬發送，不會呼叫 LINE 或傳送真實訊息。</p>'+
+   '<div class="cards">'+stat('已綁定 LINE 員工',d.linked)+stat('等待發送',d.pending)+stat('已交由 LINE 發送',d.sent)+stat('未發送',d.skipped)+'</div>'+
+   '<div class="flex"><button class="btn primary" data-trial-line="send">模擬發送待處理通知（最多 5 筆）</button><button class="btn" data-trial-line="reset">重設示範</button></div>'+
+   '<h3>通知紀錄</h3>'+table(['通知內容','狀態'],(d.rows.length?d.rows:[['班表已發布','等待發送'],['請假申請已核准','等待發送'],['出勤異常提醒','已發送（示範）']]).map(row=>tr(row.map(esc)))));
+  return;
+ }
  const info=app.lineState||{};
  const cfg=app.lineConfig||{};
  const delivery=app.lineDelivery;
@@ -4300,6 +4348,17 @@ render=function(){
   controls+
   '<p class="muted">發送不代表收件人已讀。</p>');
 };
+document.addEventListener('click',e=>{
+ const btn=e.target.closest('#appContent [data-trial-line]');if(!btn||app.mode!=='demo'||app.tab!=='line')return;
+ const d=wfTrialSetup.line;
+ if(btn.dataset.trialLine==='reset'){Object.assign(d,{linked:8,pending:6,sent:24,skipped:2,rows:[]});}
+ else if(btn.dataset.trialLine==='send'){
+  const count=Math.min(5,d.pending);d.pending-=count;d.sent+=count;
+  if(count)d.rows.unshift(['本次模擬發送 '+count+' 筆通知','已發送（示範）']);
+  banner(count?'已模擬發送 '+count+' 筆，未傳送真實 LINE 訊息':'目前沒有待發送通知');
+ }
+ render();
+});
 const previousLineTab=setTab;
 setTab=function(tab){
  previousLineTab(tab);
@@ -4543,6 +4602,16 @@ async function drawWorkforceQr(issued){
 }
 function qrPage(){
  heading();
+ if(app.mode==='demo'){
+  const rows=(app.data?.branches||[]).map(b=>{
+   const c=(app.data.qrSettings||[]).find(x=>x.branch_id===b.id)||{};
+   return tr([esc(b.name),c.enabled?'已啟用':'未啟用',c.allow_gps_replacement?'可替代 GPS':'仍依 GPS 規則']);
+  });
+  $('appContent').innerHTML=panel('門市 QR 打卡設定',
+   '<p class="muted">試用操作僅在本頁生效，不會產生正式打卡憑證。</p>'+table(['分店','QR 打卡','定位要求'],rows),
+   '<button class="btn" data-qr-action="settings">修改 QR 規則</button>');
+  return;
+ }
  if(app.mode!=='real'||!app.token){
   $('appContent').innerHTML=panel('企業員工身分確認',
    '<div class="notice">登入企業帳號後才能使用門市 QR 打卡。</div>');
@@ -4587,7 +4656,7 @@ render=function(){
  if(app.tab==='qr'&&app.data)qrPage();
 };
 function showQrSettingsForm(){
- if(app.mode!=='real'||!['owner','hr'].includes(role()))throw Error('需要企業負責人或人資權限');
+ if(app.mode!=='demo'&&(app.mode!=='real'||!['owner','hr'].includes(role())))throw Error('需要企業負責人或人資權限');
  showExtraForm('門市 QR 打卡設定','qr_setting',[
   {name:'branch_id',label:'門市',html:branchFilter()},
   {name:'enabled',label:'是否啟用',html:selectField('enabled',
@@ -4595,6 +4664,9 @@ function showQrSettingsForm(){
   {name:'allow_gps_replacement',label:'是否允許 QR 取代 GPS',html:selectField('allow_gps_replacement',
    '<option value="false">不允許，仍須 GPS</option><option value="true">允許短效 QR 替代定位</option>')}
  ],'儲存 QR 設定');
+ const branchSelect=$('branch_id'),enabled=$('enabled'),replaceGps=$('allow_gps_replacement');
+ const sync=()=>{const c=(app.data?.qrSettings||[]).find(x=>x.branch_id===branchSelect.value)||{};enabled.value=String(!!c.enabled);replaceGps.value=String(!!c.allow_gps_replacement);};
+ branchSelect.addEventListener('change',sync);sync();
 }
 async function issueWorkforceQr(){
  if(!app.token||!manager()||app.mode!=='real')throw Error('需登入主管帳號');
