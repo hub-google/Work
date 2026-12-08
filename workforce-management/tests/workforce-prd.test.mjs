@@ -495,7 +495,7 @@ test('Organization import and history support multiple affiliations without modi
  helpers.capture(merged);assert.equal(merged.orgHistory.length,2);
 });
 test('Advanced organization controls and restricted server RPCs are connected',()=>{
- for(const name of ['wm_org_review_access','wm_org_save_delegation','wm_org_revoke_delegation','wm_org_snapshot','wm_org_import','wm_org_plan_change','wm_org_cancel_plan','wm_org_set_member_extended','wm_org_invite_extended','wm_org_pending_availability'])assert.ok(src.includes(name),name);
+ for(const name of ['wm_org_review_access','wm_org_save_delegation','wm_org_revoke_delegation','wm_org_snapshot','wm_org_import','wm_org_plan_change','wm_org_cancel_plan','wm_org_set_member_v2','wm_org_invite_v2','wm_org_pending_availability'])assert.ok(src.includes(name),name);
  const migrationText=migration('20261208062120_workforce_matrix_review_delegation.sql');
  assert.match(migrationText,/org_secondary_unit_ids/);
  assert.match(migrationText,/can_approve_kind/);
@@ -504,4 +504,16 @@ test('Advanced organization controls and restricted server RPCs are connected',(
  assert.match(history,/preview rollback/);
  assert.match(history,/enable row level security/);
  assert.match(history,/wm-org-effective-date/);
+});
+
+
+test('Schedule editing is separately authorized from review and delegated approval',()=>{
+ const sql=migration('20261208065606_workforce_org_schedule_write_permission.sql');
+ assert.match(sql,/org_schedule_write_enabled boolean not null default true/);
+ assert.match(sql,/before insert or update or delete on public\.wm_shifts/);
+ assert.match(sql,/wm_private\.can_edit_schedule\(old\.tenant_id,old\.member_id\)/);
+ assert.match(sql,/wm_private\.can_approve_kind\(r\.tenant_id,r\.target_member_id,'swap'\)/);
+ const a=src.indexOf('function wfCanEditSchedule()'),b=src.indexOf('function wfCanReview(',a);
+ const helper=(role,allowed)=>new Function('manager','role','wfMyMember',src.slice(a,b)+';return wfCanEditSchedule();')(()=>['manager','hr','owner'].includes(role),()=>role,()=>({org_schedule_write_enabled:allowed}));
+ assert.equal(helper('manager',false),false);assert.equal(helper('manager',true),true);assert.equal(helper('owner',false),true);assert.equal(helper('employee',true),false);
 });
