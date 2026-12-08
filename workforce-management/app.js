@@ -118,13 +118,13 @@ function person(id){return (app.data?.members||[]).find(x=>x.id===id);}
 function branch(id){return (app.data?.branches||[]).find(x=>x.id===id);}
 function personLabel(id){return esc(person(id)?.display_name||app.data?.orgReviewAccess?.find(x=>x.member_id===id)?.name||'未知員工');}
 function options(items,labelFn,selected=''){return items.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===selected?'selected':'')+'>'+esc(labelFn(x))+'</option>').join('');}
-function role(){if(wfIsEmployeeTrial())return 'employee';if(app.mode==='demo')return 'owner';return (app.data?.members||[]).find(x=>x.tenant_id===app.tenantId&&x.user_id===app.user?.id)?.role||'employee';}
+function role(){if(wfIsEmployeeTrial())return wfTrialEmployee()?.role||'employee';if(app.mode==='demo')return 'owner';return (app.data?.members||[]).find(x=>x.tenant_id===app.tenantId&&x.user_id===app.user?.id)?.role||'employee';}
 function manager(){return ['owner','hr','manager'].includes(role());}
 function banner(m,err=false){$('toast').insertAdjacentHTML('beforeend','<div class="toast '+(err?'error':'')+'">'+esc(err?wfUserError(m):m)+'</div>');setTimeout(()=>{const e=$('toast').firstElementChild;if(e)e.remove();},4800);}
 let wfAuthGeneration=0;
 let wfWorkspaceGeneration=0;
 function wfWorkspaceScope(){
- return [app.mode,app.tenantId,app.user?.id??null,wfAuthGeneration,wfWorkspaceGeneration].join('|');
+ return [app.mode,app.tenantId,app.user?.id??null,wfAuthGeneration,wfWorkspaceGeneration,wfIsEmployeeTrial()?(app.trialEmployeeCode||'W002'):''].join('|');
 }
 async function call(url,method='GET',data=null,token=KEY,retry=true){const requestGeneration=wfAuthGeneration;const headers={apikey:KEY};if(token!==KEY)headers.Authorization='Bearer '+token;if(data!==null)headers['Content-Type']='application/json';if(method==='HEAD')headers.Prefer='count=exact';if(method==='POST'||method==='PATCH')headers.Prefer=(method==='POST'&&['/rest/v1/wm_tenants','/rest/v1/wm_members'].includes(url)?'return=minimal':'return=representation');const res=await fetch(API+url,{method,headers,body:data===null?undefined:JSON.stringify(data),cache:'no-store'});const text=await res.text();let j;try{j=text?JSON.parse(text):null;}catch{j={message:text.slice(0,200)};}if(!res.ok&&res.status===401&&retry&&token!==KEY){if(requestGeneration!==wfAuthGeneration)throw Error('登入身分已變更，請重新操作');const renewed=(app.token&&token!==app.token)?app.token:await renewSession();return call(url,method,data,renewed,false);}if(!res.ok)throw Object.assign(Error(j?.message||j?.msg||j?.error_description||j?.error||'連線失敗 ('+res.status+')'),{httpStatus:res.status});
  if(method==='HEAD'){
@@ -158,7 +158,7 @@ async function renewSession(){
  finally{wfRenewInFlight=null;}
 }
 // Trial configuration is isolated in this browser, never sent to a server.
-const wfTrialKey='wm_work_trial_v3';
+const wfTrialKey='wm_work_trial_v4'; // Prior trial data stays in the old local key.
 let wfTrialMemory=null;
 function wfTrialPersist(data){
  wfOrgTrialCapture(data);wfTrialMemory=structuredClone(data);
@@ -167,34 +167,52 @@ function wfTrialPersist(data){
 function wfTrialSeed(){
  const tenant_id=DEMO_ID,stamp=(day,time)=>new Date(day+'T'+time+':00+08:00').toISOString(),row=x=>({id:crypto.randomUUID(),tenant_id,...x});
  const branches=[row({name:'台北總店',gps_required:true,latitude:25.033,longitude:121.5654,radius_m:200}),row({name:'信義分店',gps_required:false,latitude:25.037,longitude:121.565,radius_m:200})];
- const orgRoot=row({branch_id:branches[0].id,name:'營運處',parent_department_id:null});
- const departments=branches.map((b,i)=>row({branch_id:b.id,name:i?'門市營運部':'總店營運部',parent_department_id:orgRoot.id}));
- const members=[['王小明','W001','owner',0,'營運負責人'],['林小華','W002','manager',0,'店長'],['陳小美','W003','employee',0,'門市專員'],['張小安','W004','employee',0,'門市專員'],['李小宇','W005','employee',1,'門市專員']].map(([display_name,employee_code,role,n,job_title])=>row({display_name,employee_code,role,branch_id:branches[n].id,department_id:departments[n].id,job_title,status:'active',employment_type:'full_time',hourly_rate:200,hired_on:today().slice(0,4)+'-01-01',user_id:null,skills:[]}));
- members[1].reports_to=members[0].id;for(const m of members.slice(2))m.reports_to=members[1].id;
+ const departments=[];
+ const buildUnits=(n,names)=>{let parent=null;return names.map(name=>{const unit=row({branch_id:branches[n].id,name,parent_department_id:parent});departments.push(unit);parent=unit.id;return unit;});};
+ const head=buildUnits(0,['總店營運處','總店營運部','總店服務組']),store=buildUnits(1,['門市營運處','門市營運部','信義服務組']);
+ const specs=[
+  ['王小明','W001','owner',0,head[0],'企業負責人',null],
+  ['林小華','W002','manager',0,head[1],'營運部經理','W006'],
+  ['陳小美','W003','employee',0,head[1],'營運專員','W002'],
+  ['張小安','W004','employee',0,head[2],'服務專員','W007'],
+  ['李小宇','W005','employee',1,store[2],'門市專員','W010'],
+  ['許雅婷','W006','manager',0,head[0],'營運處處長','W001'],
+  ['黃志豪','W007','manager',0,head[2],'服務組組長','W002'],
+  ['周怡君','W008','manager',1,store[0],'門市處處長','W001'],
+  ['吳柏翰','W009','manager',1,store[1],'門市部經理','W008'],
+  ['鄭佳蓉','W010','manager',1,store[2],'信義組組長','W009'],
+  ['蔡宜蓁','W011','employee',0,head[1],'行政專員','W002'],
+  ['郭俊傑','W012','employee',1,store[1],'門市行政','W009']
+ ];
+ const members=specs.map(([display_name,employee_code,role,n,unit,job_title])=>row({display_name,employee_code,role,branch_id:branches[n].id,department_id:unit.id,job_title,status:'active',employment_type:'full_time',hourly_rate:200,hired_on:today().slice(0,4)+'-01-01',user_id:null,skills:[],...(role==='manager'?{org_managed_unit_ids:[unit.id],org_review_enabled:true,org_schedule_write_enabled:true}: {})}));
+ const byCode=code=>members.find(m=>m.employee_code===code);
+ specs.forEach((spec,i)=>{if(spec[6])members[i].reports_to=byCode(spec[6]).id;});
  const effective_from=today().slice(0,4)+'-01-01';
  const leavePolicies=[['annual','特別休假',true],['personal','事假',true],['sick','病假',true],['other','其他假',false]].map(([leave_kind,label,balance_required])=>row({leave_kind,label,balance_required,effective_from,yearly_basis:'calendar',carryover_hours:0,approval_levels:1,requires_document:false,is_active:true}));
  const entitlements=members.flatMap(m=>leavePolicies.filter(p=>p.balance_required).map(p=>row({member_id:m.id,leave_kind:p.leave_kind,year:Number(today().slice(0,4)),hours:p.leave_kind==='annual'?80:p.leave_kind==='personal'?112:240})));
  const shifts=[],punches=[],requirements=[],requests=[];
+ const sampleDay=dayAdd(today(),2);
+ for(const [code,kind,leave_kind,start,end,reason] of [['W003','leave','personal','09:00','12:00','家庭事務'],['W011','overtime',null,'18:00','20:00','月度資料整理'],['W002','leave','annual','13:00','18:00','個人行程'],['W005','leave','personal','09:00','12:00','私人事務']]){const m=byCode(code);requests.push(row({member_id:m.id,reviewer_member_id:m.reports_to,kind,leave_kind,starts_at:stamp(sampleDay,start),ends_at:stamp(sampleDay,end),reason,status:'pending',created_at:new Date().toISOString()}));}
  for(const b of branches)for(let weekday=1;weekday<=5;weekday++)requirements.push(row({branch_id:b.id,weekday,starts_local:'09:00',ends_local:'18:00',needed:b===branches[0]?2:1}));
  for(let i=-35;i<=6;i++){const day=dayAdd(today(),i);if([0,6].includes(new Date(day+'T12:00:00Z').getUTCDay()))continue;
   for(const m of members.slice(1)){shifts.push(row({member_id:m.id,branch_id:m.branch_id,starts_at:stamp(day,'09:00'),ends_at:stamp(day,'18:00'),status:'published',notes:'',updated_at:stamp(day,'08:00')}));
    if(i<0)for(const [kind,time] of [['IN','09:00'],['BREAK_START','12:00'],['BREAK_END','13:00'],['OUT','18:00']])punches.push(row({member_id:m.id,kind,punched_at:stamp(day,time),source:'admin_demo'}));
   }
  }
- return {tenant:{id:tenant_id,name:'工作怪獸示範企業',is_demo:true},branches,departments:[...departments,orgRoot],members,leavePolicies,entitlements,shifts,punches,requirements,requests,
+ return {tenant:{id:tenant_id,name:'工作怪獸示範企業',is_demo:true},branches,departments,members,leavePolicies,entitlements,shifts,punches,requirements,requests,
   templates:[['早班','09:00','18:00'],['中班','12:00','21:00'],['晚班','15:00','23:00']].map(([name,starts_local,ends_local])=>row({name,starts_local,ends_local,break_minutes:60})),
-  scheduleRules:{effective_from,min_rest_minutes:660,max_shift_minutes:540,max_week_minutes:2400},attendanceRules:{grace_minutes:5,anomaly_sla_hours:48,quiet_from:'22:00',quiet_until:'08:00'},availabilityPolicy:{cutoff_hours:24},memberBranches:[row({member_id:members[2].id,branch_id:branches[1].id,active_from:effective_from,active_until:null})],availability:[],closures:[],adjustments:[],attendanceCases:[],notifications:[],corrections:[],requestDocs:[],leaveBalances:{},requestStages:[],leaveCancellations:[],leaveAmendments:[],server_at:new Date().toISOString()};
+  scheduleRules:{effective_from,min_rest_minutes:660,max_shift_minutes:540,max_week_minutes:2400},attendanceRules:{grace_minutes:5,anomaly_sla_hours:48,quiet_from:'22:00',quiet_until:'08:00',org_level_names:['處','部','組'],org_schedule_level:0,org_schedule_scope:0},availabilityPolicy:{cutoff_hours:24},memberBranches:[row({member_id:members[2].id,branch_id:branches[1].id,active_from:effective_from,active_until:null})],availability:[],closures:[],adjustments:[],attendanceCases:[],notifications:[],corrections:[],requestDocs:[],leaveBalances:{},requestStages:[],leaveCancellations:[],leaveAmendments:[],server_at:new Date().toISOString()};
 }
 function wfTrialPrepareEmployee(data){
  if(data.employeeTrialSeeded)return data;
- const me=data.members.find(m=>m.role==='employee'&&m.status==='active');
+ const me=wfTrialActor(data,'W002');
  if(!me)return data;
  data.notifications=[...(data.notifications||[]),{id:crypto.randomUUID(),tenant_id:DEMO_ID,recipient_member_id:me.id,title:'本週班表已發布',body:'請查看自己的班表及工作時間。',created_at:new Date().toISOString(),read_at:null},{id:crypto.randomUUID(),tenant_id:DEMO_ID,recipient_member_id:me.id,title:'歡迎使用工作怪獸',body:'你可以在這裡打卡、請假及查詢工時。',created_at:new Date().toISOString(),read_at:null}];
  data.employeeTrialSeeded=true;wfTrialPersist(data);return data;
 }
 function wfTrialSeedAnomalies(data){
  if(data.anomalyTrialSeeded)return data;
- const me=data.members.find(m=>m.role==='employee'&&m.status==='active');if(!me)return data;
+ const me=wfTrialActor(data,'W002');if(!me)return data;
  const shifts=(data.shifts||[]).filter(s=>s.member_id===me.id&&s.status==='published'&&Date.parse(s.ends_at)<Date.now()).sort((a,b)=>Date.parse(b.starts_at)-Date.parse(a.starts_at));
  const cases=data.attendanceCases||(data.attendanceCases=[]);
  for(const [i,kind] of ['missing_in','missing_out','late','early'].entries()){
@@ -312,14 +330,14 @@ async function demo(action='snapshot',data={}){
   unit.parent_department_id=data.parent||null;if(Array.isArray(d.attendanceRules?.org_level_names)&&wfOrgMaxDepth(d.departments)>d.attendanceRules.org_level_names.length)throw Error('請先在組織層級設定增加所需層級');const local=wfTrialSetup.orgDepartments.find(x=>x.id===unit.id);if(local)local.parent_department_id=unit.parent_department_id;break;
  }
  case 'break_punch_rule':if(wfIsEmployeeTrial())throw Error('只有企業管理者可以設定休息打卡');d.attendanceRules={...d.attendanceRules,break_punch_enabled:data.enabled===true};break;
- case 'clock':if(['BREAK_START','BREAK_END'].includes(data.kind)&&d.attendanceRules?.break_punch_enabled!==true)throw Error('企業尚未啟用休息打卡');add('punches',{member_id:data.member_id,kind:data.kind,punched_at:now,source:'admin_demo'});break;
- case 'attendance_explain':{const x=find('attendanceCases',data.id),me=d.members.find(m=>m.role==='employee'&&m.status==='active');if(!wfIsEmployeeTrial()||x.member_id!==me?.id||x.status!=='open')throw Error('只能說明本人的待處理案件');const note=String(data.note||'').trim();if(note.length<3||note.length>500)throw Error('請填寫 3～500 字說明');x.employee_note=note;x.employee_noted_at=now;break;}
+ case 'clock':if(wfIsEmployeeTrial()&&data.member_id!==wfTrialActor(d)?.id)throw Error('只能為本人打卡');if(['BREAK_START','BREAK_END'].includes(data.kind)&&d.attendanceRules?.break_punch_enabled!==true)throw Error('企業尚未啟用休息打卡');add('punches',{member_id:data.member_id,kind:data.kind,punched_at:now,source:'admin_demo'});break;
+ case 'attendance_explain':{const x=find('attendanceCases',data.id),me=wfTrialActor(d);if(!wfIsEmployeeTrial()||x.member_id!==me?.id||x.status!=='open')throw Error('只能說明本人的待處理案件');const note=String(data.note||'').trim();if(note.length<3||note.length>500)throw Error('請填寫 3～500 字說明');x.employee_note=note;x.employee_noted_at=now;break;}
  case 'attendance_resolve':{if(wfIsEmployeeTrial())throw Error('只有管理者可以結案');const x=find('attendanceCases',data.id),note=String(data.note||'').trim();if(x.status!=='open'||note.length<3||note.length>500)throw Error('案件已結案或理由不完整');x.status='resolved';x.resolution_note=note;x.resolved_at=now;break;}
- case 'request':add('requests',{...data,status:'pending',created_at:now});break;
+ case 'request':{const applicant=find('members',data.member_id);if(wfIsEmployeeTrial()&&applicant.id!==wfTrialActor(d)?.id)throw Error('只能送出本人申請');const reviewer=d.members.find(m=>m.id===applicant.reports_to&&m.status==='active'&&['manager','owner','hr'].includes(m.role));if(wfIsEmployeeTrial()&&!reviewer)throw Error('尚未設定上級主管');add('requests',{...data,reviewer_member_id:reviewer?.id||null,status:'pending',created_at:now});if(reviewer)add('notifications',{recipient_member_id:reviewer.id,title:'新的待審申請',body:applicant.display_name+' 提出'+kind(data.kind)+'申請。',created_at:now,read_at:null});break;}
  case 'swap_create':{const source=find('shifts',data.source_shift_id),target=find('shifts',data.target_shift_id);if(source.member_id===target.member_id||source.status!=='published'||target.status!=='published'||(wfIsEmployeeTrial()&&source.member_id!==getSelected()))throw Error('請選擇自己的班次及另一位員工班次');add('requests',{kind:'swap',member_id:source.member_id,target_member_id:target.member_id,source_shift_id:source.id,target_shift_id:target.id,starts_at:source.starts_at,ends_at:source.ends_at,status:'pending',reason:data.reason||'換班申請',created_at:now});break;}
- case 'decide':Object.assign(find('requests',data.id),{status:data.status,decision_note:data.note,decided_at:now});break;
- case 'withdraw':find('requests',data.id).status='withdrawn';break;
- case 'notify_read':find('notifications',data.id).read_at=now;break;
+ case 'decide':{const request=find('requests',data.id),actor=wfTrialActor(d);if(request.status!=='pending'||!['approved','rejected'].includes(data.status)||wfIsEmployeeTrial()&&!wfTrialCanReview(d,request,actor))throw Error('沒有審核權限或申請已處理');Object.assign(request,{status:data.status,decision_note:data.note,decided_at:now,decided_by:wfIsEmployeeTrial()?actor.id:null});add('notifications',{recipient_member_id:request.member_id,title:'申請審核結果',body:kind(request.kind)+'申請'+(data.status==='approved'?'已核准':'已駁回')+(data.note?'：'+data.note:''),created_at:now,read_at:null});break;}
+ case 'withdraw':{const request=find('requests',data.id);if(request.status!=='pending'||wfIsEmployeeTrial()&&request.member_id!==wfTrialActor(d)?.id)throw Error('只能撤回本人待審申請');request.status='withdrawn';break;}
+ case 'notify_read':{const note=find('notifications',data.id);if(wfIsEmployeeTrial()&&note.recipient_member_id!==wfTrialActor(d)?.id)throw Error('只能讀取本人通知');note.read_at=now;break;}
  default:throw Error('此操作僅在正式員工入口提供，試用企業設定不會送出真實請求。');
  }
  wfTrialBalances(d);wfTrialPersist(d);return result;
@@ -1424,7 +1442,7 @@ async function clockPunch(kindValue,{verifyOnly=false,closeExpired=false}={}){
 }
 function wfPendingRequestReview(id){
  const request=app.data?.requests?.find(row=>row.id===id);
- if(!manager()||request?.status!=='pending'||(app.mode==='real'&&!wfCanReview(request.member_id,request.kind)))throw Error('沒有審核權限或申請已處理');
+ if(!manager()||request?.status!=='pending'||(app.mode==='real'&&!wfCanReview(request.member_id,request.kind))||(wfIsEmployeeTrial()&&!wfTrialCanReview(app.data,request)))throw Error('沒有審核權限或申請已處理');
  return request;
 }
 async function wfReviewRequest(id,approved,reason='',form=null){
@@ -5379,7 +5397,7 @@ TABS.org=['組織與權限','設定部門、主管隸屬與員工帳號，審核
 })();
 const WF_ROLES={owner:'企業總管理者',hr:'人資管理者',manager:'部門／團隊主管',employee:'一般員工'};
 const wfAdmin=()=>app.mode==='real'&&['owner','hr'].includes(role());
-const wfOrgCanEdit=()=>app.mode==='demo'||wfAdmin();
+const wfOrgCanEdit=()=>app.mode==='demo'&&!wfIsEmployeeTrial()||wfAdmin();
 const wfManagerChoices=(exclude='')=>(app.data?.members||[]).filter(
  m=>m.id!==exclude&&m.status==='active'&&['owner','hr','manager'].includes(m.role));
 const wfManagerOptions=(selected='',exclude='')=>'<option value="">不指定上級主管</option>'+
@@ -5391,7 +5409,7 @@ const wfDeptOptions=(selected='')=>'<option value="">不指定部門</option>'+
 const wfRoleOptions=(selected='employee')=>
  ['employee','manager','hr'].filter(r=>r!=='hr'||role()==='owner').map(r=>
  '<option value="'+r+'" '+(selected===r?'selected':'')+'>'+esc(WF_ROLES[r])+'</option>').join('');
-function wfMyMember(){return(app.data?.members||[]).find(m=>m.user_id===app.user?.id);}
+function wfMyMember(){return wfIsEmployeeTrial()?wfTrialEmployee():(app.data?.members||[]).find(m=>m.user_id===app.user?.id);}
 function wfIsReport(memberId){
  const own=wfMyMember();if(!own||!memberId||memberId===own.id)return false;
  if(Array.isArray(own.org_managed_unit_ids)){const target=person(memberId);return !!target&&target.status==='active'&&['employee','manager'].includes(target.role)&&[target.department_id,...(target.org_secondary_unit_ids||[])].some(id=>wfOrgChain(id,app.data?.departments||[]).some(d=>own.org_managed_unit_ids.includes(d.id)));}
@@ -6811,7 +6829,7 @@ async function wfSyncMiniMenu(){
  }catch{/* A menu refresh must not interrupt normal attendance and applications. */}
 }
 function wfSurfaceTabs(){
- if(wfIsEmployeeTrial())return new Set(['overview','schedule','punch','requests','inbox','reports','anomalies','line']);
+ if(wfIsEmployeeTrial())return new Set(['overview','schedule','punch','requests','inbox','reports','anomalies','line',...(manager()?['approvals']:[])]);
  const manages=app.mode==='demo'||(app.token&&app.data&&manager());
  if(wfMiniMode){
   if(!wfMiniClientReady||!app.token||!app.data)return new Set();
@@ -6836,6 +6854,40 @@ const wfAdminPanelTitles={
 const wfLineConfigurationPanels=new Set(['企業打卡規則','班型範本','門市最低人力需求','企業排班休息與工時規則','假別政策與生效版本','企業異常判定設定','LINE 通知中心']);
 const wfAdminNames={overview:'企業管理總覽',schedule:'排班設定',requests:'假別設定',anomalies:'出勤異常規則',line:'LINE 通知管理'};
 const wfLineNames={overview:'工作總覽',schedule:'班表',punch:'出勤打卡',requests:'差勤申請',approvals:'審核中心',inbox:'通知',line:'LINE 帳號綁定',reports:'工時紀錄',anomalies:'出勤異常'};
+function wfGroupSidebar(){
+ const nav=$('nav');if(!nav)return;
+ const buttons=[...nav.querySelectorAll('button[data-tab]')],byTab=new Map(buttons.map(b=>[b.dataset.tab,b]));
+ const groups=wfMiniMode?[
+  ['我的工作',['schedule','punch','requests']],
+  ['團隊管理',['approvals']],
+  ['紀錄與設定',['inbox','reports','anomalies','line']]
+ ]:[
+  ['組織與人員',['org','employees']],
+  ['排班與差勤',['schedule','punch','requests','approvals','settings','anomalies']],
+  ['報表與資料',['reports','periods','backup']],
+  ['通知與整合',['inbox','line']]
+ ];
+ if(!nav.dataset.wfGrouped){
+  nav.dataset.wfGrouped='true';nav.querySelectorAll('.nav-section').forEach(x=>x.remove());
+  if(byTab.has('overview'))nav.appendChild(byTab.get('overview'));
+  const used=new Set(['overview']);
+  for(const [label,tabs] of groups){
+   const detail=document.createElement('details');detail.className='wf-menu-group';
+   const summary=document.createElement('summary');summary.textContent=label;summary.style.cssText='cursor:pointer;padding:9px 8px;font-weight:700;color:inherit;font-size:13px;border-radius:6px';
+   const children=document.createElement('div');children.style.cssText='margin:0 0 4px 12px;padding-left:6px;border-left:1px solid var(--wm-line,#d8d5df)';
+   for(const tab of tabs){const btn=byTab.get(tab);if(btn){children.appendChild(btn);used.add(tab);}}
+   detail.append(summary,children);nav.appendChild(detail);
+  }
+  for(const btn of buttons)if(!used.has(btn.dataset.tab))nav.appendChild(btn);
+ }
+ const changed=nav.dataset.wfGroupedTab!==app.tab;
+ for(const group of nav.querySelectorAll('.wf-menu-group')){
+  const items=[...group.querySelectorAll('button[data-tab]')];group.hidden=!items.some(b=>!b.hidden);
+  if(changed&&items.some(b=>b.dataset.tab===app.tab&&!b.hidden))group.open=true;
+ }
+ nav.dataset.wfGroupedTab=app.tab;
+ for(const b of buttons){if(b.dataset.tab===app.tab)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}
+}
 function wfSurfaceMenu(){
  const allowed=wfSurfaceTabs(),nav=$('nav');
  for(const btn of nav.querySelectorAll('button[data-tab]')){
@@ -6844,7 +6896,7 @@ function wfSurfaceMenu(){
   const label=(wfMiniMode?wfLineNames:wfAdminNames)[tab]||TABS[tab]?.[0];
   if(label&&!btn.dataset.surfaceNamed){for(const node of [...btn.childNodes])if(node.nodeType===3)node.remove();btn.insertBefore(document.createTextNode(' '+label+' '),btn.querySelector('i')||null);btn.dataset.surfaceNamed='1';}
  }
- for(const section of nav.querySelectorAll('.nav-section'))section.hidden=true;
+ wfGroupSidebar();
  const names=wfMiniMode?wfLineNames:wfAdminNames;
  if(names[app.tab]){$('pageTitle').textContent=names[app.tab];$('pageName').textContent=names[app.tab];}
 }
@@ -6856,7 +6908,7 @@ setTab=function(tab){
 };
 const wfSurfaceRender=render;
 render=function(){
- if(!wfMiniMode&&!wfAdminMode)return wfSurfaceRender();
+ if(!wfMiniMode&&!wfAdminMode){const result=wfSurfaceRender();wfGroupSidebar();return result;}
  const switchLink=$('wfTrialSwitch');if(switchLink)switchLink.hidden=app.mode!=='demo';
  if(wfIsEmployeeTrial()&&app.data){
   if(app.miniRequestedTab){if(wfSurfaceTabs().has(app.miniRequestedTab))app.tab=app.miniRequestedTab;app.miniRequestedTab=null;}
@@ -7029,28 +7081,42 @@ window.addEventListener('storage',e=>{if(e.key===wfTrialKey&&wfIsEmployeeTrial()
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&wfMiniMode&&app.mode==='real'&&app.tab==='schedule'&&wfEmployeeScheduleView()==='org'&&app.token&&!app.busy){wfSharedScheduleResult=null;render();}});
 
 // Employee trial follows daily workflows without impersonating a real account.
-function wfTrialEmployee(){return (app.data?.members||[]).find(m=>m.role==='employee'&&m.status==='active');}
+function wfTrialActor(data,code=app.trialEmployeeCode||'W002'){
+ return (data?.members||[]).find(m=>m.employee_code===code&&m.status==='active'&&m.role==='manager');
+}
+function wfTrialEmployee(){return wfTrialActor(app.data);}
+function wfTrialCanReview(data,request,actor=wfTrialActor(data)){
+ if(!actor||actor.role!=='manager'||actor.org_review_enabled===false||!request||request.member_id===actor.id)return false;
+ const applicant=(data.members||[]).find(m=>m.id===request.member_id&&m.status==='active');
+ return !!applicant&&(request.reviewer_member_id||applicant.reports_to)===actor.id&&(!Array.isArray(actor.org_review_kinds)||actor.org_review_kinds.includes(request.kind))&&(!Array.isArray(actor.org_managed_unit_ids)||wfOrgChain(applicant.department_id,data.departments||[]).some(u=>actor.org_managed_unit_ids.includes(u.id)));
+}
+function wfTrialReviewQueue(){
+ const requests=(app.data.requests||[]).filter(r=>wfTrialCanReview(app.data,r));
+ const rows=requests.map(r=>tr([personLabel(r.member_id),esc(kind(r.kind)),esc(taiStamp(r.starts_at)+' ～ '+taiStamp(r.ends_at)),esc(r.reason||'—'),status(r.status),r.status==='pending'?'<div class="flex"><button class="btn small primary" data-action="approve" data-id="'+esc(r.id)+'">核准</button><button class="btn small danger" data-action="reject" data-id="'+esc(r.id)+'">駁回</button></div>':esc(r.decision_note||'已處理')]));
+ $('appContent').innerHTML='<div class="cards">'+stat('待審件數',requests.filter(r=>r.status==='pending').length)+stat('已核准',requests.filter(r=>r.status==='approved').length)+stat('已駁回',requests.filter(r=>r.status==='rejected').length)+'</div>'+panel('我的簽核工作清單',table(['申請人','類型','期間','原因','狀態','操作'],rows)+'<p class="muted">僅顯示指派給你的下屬申請，不含本人或其他獨立體系的申請。</p>');
+}
 function wfEmployeeTrialRender(){
  const me=wfTrialEmployee(),main=$('appContent');heading();
- if(!me){main.innerHTML=panel('沒有示範員工','<p>請切換企業試用版新增一位在職員工。</p>');return;}
+ if(!me){main.innerHTML=panel('沒有示範主管','<p>請切換企業試用版確認示範主管仍在職。</p>');return;}
  const id=me.id,ownShifts=(app.data.shifts||[]).filter(x=>x.member_id===id&&x.status==='published'),ownRequests=(app.data.requests||[]).filter(x=>x.member_id===id).sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)),events=(app.data.punches||[]).filter(x=>x.member_id===id).sort((a,b)=>Date.parse(b.punched_at)-Date.parse(a.punched_at));
  const shiftRows=xs=>xs.map(x=>tr([esc(taiDay(x.starts_at)),esc(branch(x.branch_id)?.name||'—'),esc(taiTime(x.starts_at)+'–'+taiTime(x.ends_at)),status(x.status)]));
  const punchRows=xs=>xs.map(x=>tr([esc(taiStamp(x.punched_at)),esc(kind(x.kind)),esc(wfPunchSourceLabel(x.source))]));
- const requestRows=xs=>xs.map(x=>tr([esc(kind(x.kind)+(x.kind==='leave'?' · '+kind(x.leave_kind):'')),esc(taiStamp(x.starts_at)),esc(x.reason||'—'),status(x.status),x.status==='pending'?'<button class="btn small" data-action="withdrawReq" data-id="'+esc(x.id)+'">撤回</button>':'—']));
+ const requestRows=xs=>xs.map(x=>tr([esc(kind(x.kind)+(x.kind==='leave'?' · '+kind(x.leave_kind):'')),esc(taiStamp(x.starts_at)),esc(x.reason||'—'),personLabel(x.reviewer_member_id||me.reports_to),status(x.status),x.status==='pending'?'<button class="btn small" data-action="withdrawReq" data-id="'+esc(x.id)+'">撤回</button>':'—']));
  const shortcut=(tab,label)=>'<button type="button" class="btn" data-employee-trial-tab="'+tab+'">'+label+'</button>';
  if(app.tab==='overview'){
   const todays=ownShifts.filter(x=>taiDay(x.starts_at)===today());
   $('pageDescription').textContent='查看自己的班表、打卡及申請進度。';
-  main.innerHTML='<div class="panel"><h2>'+esc(me.display_name)+'，你好</h2><p class="muted">'+esc(app.data.tenant?.name||'示範企業')+' · '+esc(branch(me.branch_id)?.name||'—')+' · 一般員工</p><div class="flex">'+shortcut('punch','立即打卡')+shortcut('schedule','查看我的班表')+shortcut('requests','請假與差勤')+'</div></div><div class="cards">'+stat('今日班次',todays.length)+stat('待審申請',ownRequests.filter(r=>r.status==='pending').length)+stat('最近打卡',events[0]?kind(events[0].kind):'尚未打卡')+'</div>'+panel('今日班表',table(['日期','門市','班次','狀態'],shiftRows(todays)))+panel('最近打卡',table(['時間','類型','來源'],punchRows(events.slice(0,5))));
+  main.innerHTML='<div class="panel"><h2>'+esc(me.display_name)+'，你好</h2><p class="muted">'+esc(app.data.tenant?.name||'示範企業')+' · '+esc(branch(me.branch_id)?.name||'—')+' · '+esc(me.job_title||'主管')+'</p><p>上級主管：'+personLabel(me.reports_to)+'　｜　直屬人員：'+(app.data.members||[]).filter(m=>m.reports_to===me.id&&m.status==='active').length+' 人</p><div class="flex">'+shortcut('punch','立即打卡')+shortcut('schedule','查看我的班表')+shortcut('requests','請假與差勤')+shortcut('approvals','審核下屬申請')+'</div><div class="field" style="margin-top:14px;max-width:320px"><label for="wfTrialRole">切換示範主管身分</label><select id="wfTrialRole">'+['W002','W006'].map(code=>{const m=wfTrialActor(app.data,code);return m?'<option value="'+code+'" '+(m.id===id?'selected':'')+'>'+esc(m.display_name+' · '+m.job_title)+'</option>':'';}).join('')+'</select></div></div><div class="cards">'+stat('今日班次',todays.length)+stat('本人待審申請',ownRequests.filter(r=>r.status==='pending').length)+stat('待我審核',(app.data.requests||[]).filter(r=>r.status==='pending'&&wfTrialCanReview(app.data,r)).length)+stat('最近打卡',events[0]?kind(events[0].kind):'尚未打卡')+'</div>'+panel('今日班表',table(['日期','門市','班次','狀態'],shiftRows(todays)))+panel('最近打卡',table(['時間','類型','來源'],punchRows(events.slice(0,5))));
  }else if(app.tab==='punch'){punch();}
  else if(app.tab==='schedule'){
   if(wfEmployeeScheduleView()==='org'){wfRenderSharedSchedule();return;}
   const date=app.date,mon=dayAdd(date,-((new Date(date+'T12:00:00Z').getUTCDay()+6)%7)),end=dayAdd(mon,6);
-  main.innerHTML=wfEmployeeScheduleTabs()+panel('我的班表','<div class="toolbar"><div class="field"><label>查看日期</label><input id="weekPicker" type="date" value="'+esc(date)+'"></div><button class="btn" data-action="prevWeek">上一週</button><button class="btn" data-action="todayWeek">本週</button><button class="btn" data-action="nextWeek">下一週</button></div><p class="muted">'+esc(mon+' ～ '+end)+'</p>'+table(['日期','門市','班次','狀態'],shiftRows(ownShifts.filter(x=>taiDay(x.starts_at)>=mon&&taiDay(x.starts_at)<=end))))+panel('可排班時段',table(['開始','結束','狀態'],(app.data.availability||[]).filter(x=>x.member_id===id).map(x=>tr([esc(taiStamp(x.starts_at)),esc(taiStamp(x.ends_at)),x.available?'可上班':'不可上班']))),'<button class="btn" data-action="newAvailability">提供可上班時段</button>')+panel('換班／代班申請',table(['類型','開始','原因','狀態','操作'],requestRows(ownRequests.filter(x=>x.kind==='swap'))),'<button class="btn" data-extra="newSwap">提出換班申請</button>');
+  main.innerHTML=wfEmployeeScheduleTabs()+panel('我的班表','<div class="toolbar"><div class="field"><label>查看日期</label><input id="weekPicker" type="date" value="'+esc(date)+'"></div><button class="btn" data-action="prevWeek">上一週</button><button class="btn" data-action="todayWeek">本週</button><button class="btn" data-action="nextWeek">下一週</button></div><p class="muted">'+esc(mon+' ～ '+end)+'</p>'+table(['日期','門市','班次','狀態'],shiftRows(ownShifts.filter(x=>taiDay(x.starts_at)>=mon&&taiDay(x.starts_at)<=end))))+panel('可排班時段',table(['開始','結束','狀態'],(app.data.availability||[]).filter(x=>x.member_id===id).map(x=>tr([esc(taiStamp(x.starts_at)),esc(taiStamp(x.ends_at)),x.available?'可上班':'不可上班']))),'<button class="btn" data-action="newAvailability">提供可上班時段</button>')+panel('換班／代班申請',table(['類型','開始','原因','審核主管','狀態','操作'],requestRows(ownRequests.filter(x=>x.kind==='swap'))),'<button class="btn" data-extra="newSwap">提出換班申請</button>');
  }else if(app.tab==='requests'){
   $('pageActions').innerHTML=requestShortcutButtons();
   const balances=app.data.leaveBalances?.[id]||[];
-  main.innerHTML=panel('我的申請紀錄',table(['類型','開始','原因','狀態','操作'],requestRows(ownRequests)))+panel('我的假期額度',table(['假別','核定時數','待審占用','剩餘時數'],balances.map(b=>tr([esc(b.label),esc(b.granted_hours)+' 小時',esc(b.pending_hours)+' 小時',esc(b.remaining_hours)+' 小時']))));
+  main.innerHTML=panel('我的申請紀錄',table(['類型','開始','原因','審核主管','狀態','操作'],requestRows(ownRequests)))+panel('我的假期額度',table(['假別','核定時數','待審占用','剩餘時數'],balances.map(b=>tr([esc(b.label),esc(b.granted_hours)+' 小時',esc(b.pending_hours)+' 小時',esc(b.remaining_hours)+' 小時']))));
+ }else if(app.tab==='approvals'){wfTrialReviewQueue();
  }else if(app.tab==='inbox'){
   const notes=(app.data.notifications||[]).filter(n=>n.recipient_member_id===id);
   main.innerHTML=panel('站內通知',table(['通知','內容','時間','狀態','操作'],notes.map(n=>tr([esc(n.title),esc(n.body),esc(taiStamp(n.created_at)),n.read_at?'已讀':'未讀',n.read_at?'—':'<button class="btn small" data-action="readNotice" data-id="'+esc(n.id)+'">標記已讀</button>']))));
@@ -7062,6 +7128,11 @@ function wfEmployeeTrialRender(){
   main.innerHTML=panel('我的 LINE 帳號','<p>目前狀態：<strong>'+(linked?'已模擬綁定':'尚未綁定')+'</strong></p><button class="btn primary" data-employee-trial-line>'+(linked?'模擬解除綁定':'模擬綁定 LINE')+'</button>');
  }
 }
+document.addEventListener('change',e=>{
+ if(!wfIsEmployeeTrial()||e.target.id!=='wfTrialRole'||app.busy)return;
+ const code=e.target.value;if(!['W002','W006'].includes(code)||!wfTrialActor(app.data,code))return;
+ app.trialEmployeeCode=code;app.focusMember='';wfWeeklyReport=null;wfWeeklyRequest=null;wfTrialWeeklyAttempt=null;wfSharedScheduleResult=null;wfEmployeeScheduleChoice=null;closeModal();setTab('overview');banner('已切換試用主管身分');
+});
 document.addEventListener('click',e=>{
  if(!wfIsEmployeeTrial())return;
  const tab=e.target.closest('[data-employee-trial-tab]');if(tab){setTab(tab.dataset.employeeTrialTab);return;}
