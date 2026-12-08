@@ -511,7 +511,7 @@ html[data-wm-entry="home"] body>.shell,html[data-wm-entry="workspace"] .wm-publi
 /* Work Monster design system — quiet, editorial, shared by every entry. */
 :root{--wm-ink:#242329;--wm-purple:#6644a5;--wm-dark:#4e3285;--wm-lilac:#f0ecf8;--wm-paper:#f8f8fa;--wm-line:#e5e4e9;--wm-muted:#66646f;--wf-line:#e5e4e9;--wf-shadow:none;color:#242329;background:#f8f8fa}
 body{font-size:14px;line-height:1.6;-webkit-font-smoothing:antialiased}
-.wm-logo{display:block;flex:none;object-fit:contain;background:#fff;border-radius:8px}
+.wm-logo{display:block;flex:none;object-fit:contain;background:transparent;border-radius:0}
 .wm-public{background:#fff;color:var(--wm-ink);line-height:1.65}
 .wm-header{background:#fff;backdrop-filter:none;z-index:45}
 .wm-header-inner{max-width:1280px;min-height:72px;padding:10px 30px;gap:24px}

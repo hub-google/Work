@@ -3234,6 +3234,7 @@ async function wfLoadAttendanceCases(){
  try{
   const {begin,end}=wfAttendanceCaseDates(app.anomalyFrom,app.anomalyThrough);
   const own=await wfVerifyScopedScheduleRole(tenant,user,acting,check,'出勤異常');
+  await call('/rest/v1/rpc/wm_refresh_attendance','POST',{p_tenant:tenant,p_from:app.anomalyFrom,p_to:app.anomalyThrough},app.token);check();
   const params=new URLSearchParams({tenant_id:'eq.'+tenant,'shift.tenant_id':'eq.'+tenant,
    'shift.and':'(starts_at.gte.'+begin+',starts_at.lt.'+end+')'});
   if(acting==='employee')params.set('member_id','eq.'+own.id);

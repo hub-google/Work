@@ -53,6 +53,24 @@ async function auditWorkspace(page,prefix){
 try{
  const p=await browser.newPage({viewport:{width:1440,height:900}});
  await check('首頁與試用入口',async()=>{const r=await p.goto(base);assert.equal(r.status(),200);await p.locator('#wmPublic').waitFor({state:'visible'});await snap(p,'01-home');assert.equal(await p.locator('#appContent').count(),0);await p.locator('#wmPublic a[href="./admin/?view=trial"]').first().click();await p.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步',null,{timeout:45000});await p.locator('#appContent .cards').waitFor({state:'visible'});await snap(p,'02-trial-schedule');});
+ await check('全站品牌與 favicon 去背：四入口桌機手機檢驗',async()=>{
+  for(const [name,url] of [['home',''],['admin','admin/?view=trial'],['employee','employee/?view=trial'],['mini','mini/']])for(const [mode,viewport] of [['desktop',{width:1440,height:900}],['mobile',{width:390,height:844}]]){
+   const page=await browser.newPage({viewport});try{
+    await page.goto(base+url);await page.locator('.wm-logo').first().waitFor();
+    const actual=await page.evaluate(async()=>{
+     const icon=document.querySelector('link[rel="icon"]');const imgs=[...document.querySelectorAll('.wm-logo')];const urls=[icon.href,...imgs.map(i=>i.src)];
+     const data=[];for(const url of urls){
+      const im=new Image();im.src=url;await im.decode();const c=document.createElement('canvas');c.width=c.height=130;const ctx=c.getContext('2d');ctx.drawImage(im,0,0,130,130);const px=ctx.getImageData(0,0,130,130).data;let transparent=0,opaque=0,white=0;for(let i=0;i<px.length;i+=4){if(px[i+3]===0)transparent++;if(px[i+3]===255)opaque++;if(px[i+3]===255&&px[i]>=245&&px[i+1]>=245&&px[i+2]>=245)white++;}
+      data.push({url,transparent,opaque,white,corners:[0,129,130*129,130*130-1].map(i=>px[4*i+3])});
+     }
+     return {data,backgrounds:imgs.map(i=>getComputedStyle(i).backgroundColor)};
+    });
+    for(const image of actual.data){assert.ok(image.url.includes('transparent-20261208'));assert.ok(image.transparent>3500&&image.opaque>10000&&image.white>100);assert.deepEqual(image.corners,[0,0,0,0]);}
+    assert.ok(actual.backgrounds.every(c=>c==='rgba(0, 0, 0, 0)'));await snap(page,'brand-'+name+'-'+mode);
+    await page.evaluate(()=>{for(const img of document.querySelectorAll('.wm-logo'))img.parentElement.style.backgroundColor='#9cbcf1';});await snap(page,'brand-'+name+'-'+mode+'-colored');
+   }finally{await page.close();}
+  }
+ });
  await check('全頁介面：企業與員工試用，桌面及手機逐頁截圖',async()=>{
   for(const surface of ['admin','employee'])for(const [label,viewport] of [['desktop',{width:1440,height:900}],['mobile',{width:390,height:844}]]){
    const ctx=await browser.newContext({viewport});const page=await ctx.newPage();try{
@@ -238,9 +256,28 @@ try{
    await query(staff.page);
    const card=staff.page.locator('[data-anomaly-id="'+fixture+'"]'),missingCard=staff.page.locator('[data-anomaly-id="'+missing+'"]');
    await card.waitFor();await missingCard.waitFor();
+   const [refreshResponse]=await Promise.all([staff.page.waitForResponse(r=>r.url().includes('/rpc/wm_refresh_attendance')&&r.request().method()==='POST',{timeout:45000}),query(staff.page)]);assert.ok(refreshResponse.ok());
    await missingCard.locator('[data-extra="anomalyOwnCorrection"]').click();
    await staff.page.locator('form[data-form="request"] [name="correction_type"]').waitFor();
-   assert.equal(await staff.page.locator('form[data-form="request"] [name="correction_type"]').inputValue(),'漏下班卡');await snap(staff.page,'anomaly-real-correction-form');await staff.page.locator('#overlay [data-action="closeModal"]').first().click();
+   assert.equal(await staff.page.locator('form[data-form="request"] [name="correction_type"]').inputValue(),'漏下班卡');await snap(staff.page,'anomaly-real-correction-form');
+   const correctionForm=staff.page.locator('form[data-form="request"]');
+   const correctionTag='QA補卡完整驗收-'+Date.now();
+   await correctionForm.locator('[name="starts_at"]').fill('2026-12-07T09:00');
+   await correctionForm.locator('[name="ends_at"]').fill('2026-12-07T18:00');
+   await correctionForm.locator('[name="reason"]').fill(correctionTag);
+   const [submitted]=await Promise.all([staff.page.waitForResponse(r=>r.url().includes('/rpc/wm_submit_request')&&r.request().method()==='POST',{timeout:45000}),correctionForm.locator('[type="submit"]').click()]);
+   assert.ok(submitted.ok(),'補卡送出失敗');const correctionResult=await submitted.json();const correctionId=correctionResult.id||correctionResult[0]?.id;assert.ok(correctionId);
+   await staff.page.locator('#overlay').waitFor({state:'hidden'});
+   const reviewer=await login('owner','employee/?tab=approvals',{width:1280,height:800});
+   try{
+    reviewer.page.on('dialog',dialog=>dialog.accept());
+    const approve=reviewer.page.locator('[data-action="approve"][data-id="'+correctionId+'"]');await approve.waitFor({timeout:45000});
+    const [approved]=await Promise.all([reviewer.page.waitForResponse(r=>r.url().includes('/rpc/wm_decide_request')&&r.request().method()==='POST',{timeout:45000}),approve.click()]);
+    assert.ok(approved.ok(),'主管補卡核准失敗');const approval=await approved.json();assert.equal((approval.id?approval:approval[0]).status,'approved');
+    await approve.waitFor({state:'hidden'});await snap(reviewer.page,'anomaly-correction-approved-manager');
+   }finally{await reviewer.ctx.close();}
+   await staff.page.locator('#menuToggle').click();await staff.page.locator('#nav [data-tab="requests"]').click();await staff.page.locator('#appContent').getByText(correctionTag,{exact:false}).waitFor({timeout:45000});await snap(staff.page,'anomaly-correction-approved-employee');
+   await staff.page.locator('#menuToggle').click();await staff.page.locator('#nav [data-tab="anomalies"]').click();await query(staff.page);
    // The fixed QA case is reusable for read-only regression after the first verified resolution.
    const explain=card.locator('[data-extra="anomalyExplain"]');
    if(await explain.count()){

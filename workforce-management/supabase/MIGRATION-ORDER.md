@@ -70,6 +70,8 @@
 
 57. [`20261208061340_workforce_org_chart_scope_audit.sql`](./migrations/20261208061340_workforce_org_chart_scope_audit.sql) — 主管授權異動稽核、避免換班跨越授權範圍。
 
+58. [`20261208062220_workforce_scoped_attendance_refresh.sql`](./migrations/20261208062220_workforce_scoped_attendance_refresh.sql) — 正式異常查閱時自動更新已結束班次、限制本人或授權組織，無新增排程。
+
 ## 已部署情況與重建注意事項
 
 - 前四份最初透過 Supabase `apply_migration` 套用，已在遠端遷移歷史中。
