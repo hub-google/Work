@@ -186,7 +186,7 @@ function wfTrialSeed(){
 function wfTrialRead(){
  if(wfTrialMemory)return structuredClone(wfTrialMemory);
  try{const saved=JSON.parse(localStorage.getItem(wfTrialKey)||'null');if(saved?.tenant?.id===DEMO_ID&&saved.members?.length&&saved.branches?.length){wfTrialMemory=saved;return structuredClone(saved);}}catch{}
- wfTrialMemory=wfTrialSeed();return structuredClone(wfTrialMemory);
+ wfTrialPersist(wfTrialSeed());return structuredClone(wfTrialMemory);
 }
 function wfTrialBalances(data){
  const year=Number(today().slice(0,4));data.leaveBalances={};
@@ -219,8 +219,12 @@ function wfTrialSave(name,data,gpsConfig){
   else wfTrialSetup.gps.set(data.branch_id,gpsConfig.values);
  }else{
   const grace=Number(data.grace_minutes),sla=Number(data.anomaly_sla_hours);
-  if(!Number.isInteger(grace)||grace<0||grace>120||!Number.isInteger(sla)||sla<1||sla>720||!/^([01]\d|2[0-3]):[0-5]\d$/.test(data.quiet_from)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(data.quiet_until))throw Error('請確認分鐘、處理期限及靜音時間');
-  wfTrialSetup.attendance={grace_minutes:grace,anomaly_sla_hours:sla,quiet_from:data.quiet_from,quiet_until:data.quiet_until};
+  const normalize=v=>{const x=String(v??'');return /^([01]\d|2[0-3]):[0-5]\d(?::00)?$/.test(x)?x.slice(0,5):null;};
+  const quiet_from=normalize(data.quiet_from),quiet_until=normalize(data.quiet_until);
+  if(String(data.grace_minutes??'').trim()===''||!Number.isInteger(grace)||grace<0||grace>120)throw Error('容許時間須為 0 至 120 分鐘');
+  if(!Number.isInteger(sla)||sla<1||sla>720)throw Error('案件處理期限須為 1 至 720 小時');
+  if(!quiet_from||!quiet_until)throw Error('請輸入有效的靜音開始及結束時間');
+  wfTrialSetup.attendance={grace_minutes:grace,anomaly_sla_hours:sla,quiet_from,quiet_until};
  }
  wfTrialApply(app.data);wfTrialPersist(app.data);closeModal();render();banner('試用設定已儲存於此裝置');
 }
@@ -1604,10 +1608,10 @@ settings=function(){
  const d=app.data||{};
  const rows=(d.branches||[]).map(b=>tr([
   esc(b.name),b.gps_required?'必須定位':'不需定位',
-  b.gps_required?esc(b.radius_m)+' 公尺':'—',manager()?'<button class="btn small" data-action="gpsEdit" data-id="'+esc(b.id)+'">設定</button>':''
+  b.gps_required?esc(b.radius_m)+' 公尺':'—',esc(b.latitude!=null&&b.longitude!=null?Number(b.latitude).toFixed(5)+', '+Number(b.longitude).toFixed(5):'未設定'),manager()?'<button class="btn small" data-action="gpsEdit" data-id="'+esc(b.id)+'">設定</button>':''
  ]));
  $('appContent').insertAdjacentHTML('beforeend',
- panel('門市定位打卡設定',table(['門市','定位要求','允許距離','操作'],rows),'<p class="muted">需要定位的門市，員工打卡時必須位於允許範圍內。</p>'));
+ panel('門市定位打卡設定',table(['門市','定位要求','允許距離','門市座標','操作'],rows),'<p class="muted">需要定位的門市，員工打卡時必須位於允許範圍內。</p>'));
 };
 const wfInboxPageSize=30;
 let wfUnreadInbox=null,wfInboxMark=null;
@@ -3217,8 +3221,7 @@ async function wfOpenOwnMissingCorrection(id){
 function wfAttendanceRulesPanel(){
  const rule=app.data?.attendanceRules||{};
  return panel('企業異常判定設定',
-  '<p>容許時間：'+esc(rule.grace_minutes??5)+' 分鐘；處理期限：'+esc(rule.anomaly_sla_hours??48)+
-  ' 小時；提醒靜音時段：'+esc(rule.quiet_from||'22:00')+'–'+esc(rule.quiet_until||'08:00')+'</p>'+
+  table(['異常項目','目前規則'],[tr(['遲到／早退','容許 '+esc(rule.grace_minutes??5)+' 分鐘']),tr(['缺少上下班打卡','依已發布班表與原始打卡判斷']),tr(['案件處理期限',esc(rule.anomaly_sla_hours??48)+' 小時']),tr(['通知靜音時段',esc(String(rule.quiet_from||'22:00').slice(0,5))+'–'+esc(String(rule.quiet_until||'08:00').slice(0,5))])])+
   '<div class="notice">異常只比對原始打卡與已發布班表，不會修改打卡、判定法定加班或自動扣薪。已核准且涵蓋整班的請假不列缺卡。</div>',
   (app.mode==='demo'||(app.mode==='real'&&['owner','hr'].includes(role())))?'<button class="btn small" data-extra="anomalyRule">設定出勤規則</button>':'');
 }
@@ -5527,7 +5530,7 @@ function wfOrgView(){
  '<section class="org-surface">'+legend+'</section></div>'+
  '<section class="org-surface"><div class="org-section-head"><div><h2>員工名冊與管理鏈</h2><p>各企業資料完全獨立，只有授權者能調整角色與上級。</p></div>'+
  (wfOrgCanEdit()?'<button class="btn primary" data-org="invite">'+(app.mode==='demo'?'模擬邀請員工':'邀請新員工')+'</button>':'')+'</div>'+
- table(['員工','職稱／角色','所屬部門','直屬主管','狀態','管理'],rows)+'</section>';
+ table(['員工','職稱／角色','所屬部門','直屬主管','狀態','管理'],rows)+'</section>'+(app.mode==='demo'?panel('部門清單',table(['部門名稱','分店'],(app.data.departments||[]).map(d=>tr([esc(d.name),esc(branch(d.branch_id)?.name||'—')]))))+panel('試用邀請紀錄',table(['姓名','Email','狀態'],(app.data.trialInvites||[]).map(i=>tr([esc(i.name),esc(i.email),'已建立示範邀請'])))):'');
 }
 function wfInviteModal(){
  if(!wfOrgCanEdit())throw Error('只有企業管理者可以邀請員工');
@@ -5603,11 +5606,12 @@ $('overlay').addEventListener('submit',async event=>{
  try{
   if(app.mode==='demo'){
    if(form.dataset.form==='wf_org_invite'){
+    app.data.trialInvites=[...(app.data.trialInvites||[]),{name:f.p_name,email:f.p_email}];wfTrialPersist(app.data);render();
     openModal('示範邀請已建立','<p>已模擬建立員工邀請。正式企業才會產生有效的專屬網址；本次不寄信、不建立帳號。</p><div class="modal-actions"><button type="button" class="btn primary" data-action="closeModal">完成</button></div>');return;
    }
    if(form.dataset.form==='wf_org_department'){
     if(!branch(f.branch_id)||!f.name.trim())throw Error('請輸入部門名稱及分店');
-    wfTrialSetup.orgDepartments.push({id:crypto.randomUUID(),name:f.name.trim(),branch_id:f.branch_id});
+    wfTrialSetup.orgDepartments.push({id:crypto.randomUUID(),tenant_id:DEMO_ID,name:f.name.trim(),branch_id:f.branch_id});
    }else if(form.dataset.form==='wf_org_edit'){
     const member=person(f.p_member);
     if(!member||member.role==='owner'||!['employee','manager','hr'].includes(f.p_role)||f.p_reports_to===wfOrgChooseSupervisor||f.p_department===wfChooseDepartment)throw Error('請確認員工及組織設定');

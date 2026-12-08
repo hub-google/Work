@@ -21,8 +21,8 @@ test('Workforce client remains syntactically valid and contains only publishable
  assert.match(src,/sb_publishable_/);
  assert.doesNotMatch(src,/sb_secret_[A-Za-z0-9]|service_role\s*[:=]\s*['"]/);
 });
-test('existing public demo routes remain available',()=>{
- for(const marker of ['const DEMO_ID=','wm_demo_api','wm_clock','wm_submit_request','wm_decide_request',
+test('public demo is local while authenticated server routes remain available',()=>{
+ for(const marker of ['const DEMO_ID=','wfTrialSeed','wfTrialPersist','wm_clock','wm_submit_request','wm_decide_request',
   'function schedule()','function punch()','function employees()','function reports()'])assert.ok(src.includes(marker),marker);
 });
 test('extended HR PRD UI is wired to real server actions',()=>{
@@ -92,7 +92,9 @@ test('HR-LVE policy version and reserved balances cannot be approved without req
  'wm_request_step_status','leave_policy_id','不同主管'])assert.ok(stages.includes(term),term);
  assert.match(decision,/wm_private\.leave_balance_core/);
  assert.match(demo,/98d3505c-cbe6-46ed-a95a-13672e6d98f4/);
- assert.match(src,/wm_demo_leave_api/);
+ assert.match(src,/case 'leave_policy':/);
+ assert.match(src,/case 'leave_grant':/);
+ assert.doesNotMatch(src,/\/rpc\/wm_demo_leave_api/);
  assert.match(src,/wm_save_leave_policy/);
  assert.match(src,/wm_review_request_step/);
  assert.match(src,/showLeavePolicyForm/);
@@ -176,7 +178,8 @@ test('HR-ATT-05 missing punch, late and early cases are tenant-scoped and immuta
   "status='approved'","UNIQUE(tenant_id,shift_id,kind)"])assert.ok(sql.includes(term),term);
  assert.match(sql,/wm_private\.member_visible\(tenant_id,member_id\)/);
  assert.match(src,/TABS\.anomalies/);
- assert.match(src,/wm_demo_attendance_api/);
+ assert.match(src,/wfTrialSave/);
+ assert.doesNotMatch(src,/\/rpc\/wm_demo_attendance_api/);
  assert.match(src,/wm_resolve_attendance_anomaly/);
  assert.match(src,/renderAttendanceCases/);
 });
@@ -460,4 +463,23 @@ test('Customer-facing copy omits internal platform names and specification IDs',
   assert.ok(!html.includes('正在連線資料庫'));
   assert.ok(!html.includes('系統資訊'));
  }
+});
+
+
+test('local trial uses durable isolated data and default attendance settings can be saved',async()=>{
+ const store=new Map();let serial=0;const fakeStorage={getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)};
+ const start=src.indexOf("const wfTrialKey="),end=src.indexOf("async function query(",start);
+ const context=vm.createContext({localStorage:fakeStorage,structuredClone,crypto:{randomUUID:()=>String(++serial)},banner:()=>{},render:()=>{},closeModal:()=>{},DEMO_ID:'demo-test',today:()=> '2026-12-08',dayAdd:(s,n)=>{const d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);},taiDay:s=>s.slice(0,10)});
+ vm.runInContext(src.slice(start,end)+"\nconst app={data:wfTrialRead()};function branch(id){return app.data.branches.find(b=>b.id===id)}",context);
+ const seed=await vm.runInContext("demo()",context);assert.equal(seed.members.length,5);assert.equal(seed.branches.length,2);assert.ok(seed.branches[0].gps_required);assert.ok(seed.punches.length>0);
+ vm.runInContext("wfTrialSave('attendance_rule',{grace_minutes:'5',anomaly_sla_hours:'48',quiet_from:'22:00:00',quiet_until:'08:00:00'});wfTrialMemory=null",context);
+ const saved=await vm.runInContext("demo()",context);assert.equal(saved.attendanceRules.quiet_from,'22:00');assert.equal(saved.attendanceRules.grace_minutes,5);
+ vm.runInContext("wfTrialSave('attendance_rule',{grace_minutes:'7',anomaly_sla_hours:'48',quiet_from:'22:00',quiet_until:'08:00'});wfTrialMemory=null",context);
+ assert.equal((await vm.runInContext("demo()",context)).attendanceRules.grace_minutes,7);
+ const branch=seed.branches[0].id;context.branchId=branch;
+ await vm.runInContext("demo('department',{name:'本機測試部門',branch_id:branchId})",context);
+ await vm.runInContext("demo('leave_grant',{member_id:app.data.members[2].id,leave_kind:'annual',year:'2026',hours:'96'})",context);
+ vm.runInContext("wfTrialMemory=null",context);
+ const reloaded=await vm.runInContext("demo()",context);assert.ok(reloaded.departments.some(d=>d.name==='本機測試部門'));assert.equal(reloaded.leaveBalances[seed.members[2].id].find(p=>p.label==='特別休假').granted_hours,96);
+ assert.doesNotMatch(src,/\/rpc\/wm_demo_/);
 });

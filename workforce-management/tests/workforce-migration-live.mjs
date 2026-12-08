@@ -15,7 +15,8 @@ try{
  await check('首頁與試用入口',async()=>{const r=await p.goto(base);assert.equal(r.status(),200);await p.locator('#wmPublic').waitFor({state:'visible'});await snap(p,'01-home');assert.equal(await p.locator('#appContent').count(),0);await p.locator('#wmPublic a[href="./admin/?view=trial"]').first().click();await p.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步',null,{timeout:45000});await p.locator('#pageTitle').waitFor({state:'visible'});await snap(p,'02-trial-schedule');});
  await check('公開試用：全部企業選單與實際下載／設定操作',async()=>{
   const trial=await browser.newContext({viewport:{width:1440,height:900},acceptDownloads:true,geolocation:{latitude:25.033,longitude:121.5654},permissions:['geolocation']});
-  const p=await trial.newPage();const errors=[];
+  const p=await trial.newPage();const errors=[],backend=[];
+  await p.route('**/rest/v1/**',route=>{backend.push(route.request().url());return route.abort();});
   p.on('pageerror',e=>errors.push(e.message));
   try{
    await p.goto(base+'admin/?view=trial');
@@ -31,10 +32,10 @@ try{
    await p.locator('#wfGpsLocate').click();await p.waitForFunction(()=>document.querySelector('#latitude')?.value==='25.033'&&document.querySelector('#longitude')?.value==='121.5654');
    await p.locator('form[data-form="branch_gps"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});
    await tab('qr');await p.locator('[data-qr-action="settings"]').click();await p.locator('#enabled').selectOption('true');await p.locator('form[data-form="qr_setting"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});
-   await tab('anomalies');await p.locator('[data-extra="anomalyRule"]').click();await p.locator('#grace_minutes').fill('7');await p.locator('form[data-form="attendance_rule"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});assert.ok((await p.locator('#appContent').innerText()).includes('7 分鐘'));
+   await tab('anomalies');await p.locator('[data-extra="anomalyRule"]').click();await p.locator('form[data-form="attendance_rule"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});await p.locator('[data-extra="anomalyRule"]').click();await p.locator('#grace_minutes').fill('7');await p.locator('form[data-form="attendance_rule"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});assert.ok((await p.locator('#appContent').innerText()).includes('7 分鐘'));
    await tab('line');await p.locator('[data-trial-line="send"]').click();assert.ok((await p.locator('#appContent').innerText()).includes('本次模擬發送'));
    await tab('schedule');await p.locator('[data-wf-availability="cutoff"]').click();await p.locator('[name="p_cutoff_hours"]').fill('12');await p.locator('form[data-form="wf_availability_cutoff"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});assert.ok((await p.locator('#appContent').innerText()).includes('12 小時'));
-   await tab('org');await p.locator('[data-org="department"]').first().click();await p.locator('form[data-form="wf_org_department"] [name="name"]').fill('示範部門');await p.locator('form[data-form="wf_org_department"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});
+   await tab('org');await p.locator('[data-org="department"]').first().click();await p.locator('form[data-form="wf_org_department"] [name="name"]').fill('示範部門');await p.locator('form[data-form="wf_org_department"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});assert.ok((await p.locator('#appContent').innerText()).includes('示範部門'));
    await p.locator('[data-org="invite"]').first().click();await p.locator('[name="p_email"]').fill('demo@example.com');await p.locator('[name="p_name"]').fill('示範員工');await p.locator('form[data-form="wf_org_invite"] [type="submit"]').click();await p.getByText('示範邀請已建立',{exact:true}).waitFor();
    await p.locator('#overlay [data-action="closeModal"]').last().click();
    await tab('schedule');await p.locator('[data-action="newTemplate"]').click();await p.locator('form[data-form="template"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});assert.ok((await p.locator('#appContent').innerText()).includes('示範班型'));
@@ -43,7 +44,9 @@ try{
    await tab('anomalies');assert.ok((await p.locator('#appContent').innerText()).includes('7 分鐘'));
    await tab('requests');await p.locator('[data-extra="newLeaveGrant"]').click();await p.locator('form[data-form="leave_grant"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});
    await tab('periods');await p.locator('[data-action="monthPreview"]').click();await download('[data-action="monthExport"]','.csv');
-   assert.deepEqual(errors,[]);
+   assert.deepEqual(errors,[]);assert.deepEqual(backend,[],'Trial must not use the server database');
+   await tab('org');assert.ok((await p.locator('#appContent').innerText()).includes('示範部門'));assert.ok((await p.locator('#appContent').innerText()).includes('demo@example.com'));
+   const fresh=await browser.newContext();try{const other=await fresh.newPage();await other.goto(base+'admin/?view=trial');await other.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');await other.locator('#nav [data-tab="anomalies"]').click();assert.ok((await other.locator('#appContent').innerText()).includes('5 分鐘'));}finally{await fresh.close();}
    await snap(p,'trial-complete');
   }finally{await trial.close();}
  });
