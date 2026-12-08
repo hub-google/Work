@@ -5388,7 +5388,7 @@ const wfRoleOptions=(selected='employee')=>
 function wfMyMember(){return(app.data?.members||[]).find(m=>m.user_id===app.user?.id);}
 function wfIsReport(memberId){
  const own=wfMyMember();if(!own||!memberId||memberId===own.id)return false;
- if(Array.isArray(own.org_managed_unit_ids)){const target=person(memberId);return !!target&&target.status==='active'&&wfOrgChain(target.department_id,app.data?.departments||[]).some(d=>own.org_managed_unit_ids.includes(d.id));}
+ if(Array.isArray(own.org_managed_unit_ids)){const target=person(memberId);return !!target&&target.status==='active'&&['employee','manager'].includes(target.role)&&wfOrgChain(target.department_id,app.data?.departments||[]).some(d=>own.org_managed_unit_ids.includes(d.id));}
  const seen=new Set();
  let member=(app.data?.members||[]).find(m=>m.id===memberId);
  while(member&&!seen.has(member.id)){
