@@ -18,7 +18,7 @@ try{
    const names=await page.locator('#tenantPicker option').allTextContents();assert.ok(names.includes(ORG_QA_COMPANY));assert.ok(!names.includes(ORG_QA_COMPANY_B));
    const resultPromise=page.waitForResponse(r=>r.url().endsWith('/rest/v1/rpc/wm_line_action')&&r.request().postDataJSON()?.p_input?.action==='status',{timeout:30000});
    if(viewport.width<760)await page.locator('#menuToggle').click();
-   await page.locator('#nav [data-tab="line"]').click();
+   const lineItem=page.locator('#nav [data-tab="line"]'),lineGroup=lineItem.locator('xpath=ancestor::details[1]');if(await lineGroup.count()&&await lineGroup.getAttribute('open')===null)await lineGroup.locator('summary').click();await lineItem.click();
    const response=await resultPromise;assert.equal(response.status(),200);const state=await response.json();assert.equal(state.messagingConfigured,true);assert.equal(typeof state.linked,'boolean');
    if(id==='owner'){await page.locator('[data-line="flush"]').waitFor({state:'visible'});await page.waitForFunction(()=>document.querySelector('#appContent')?.innerText.includes('已綁定 LINE 員工'));}
    else{await page.locator('[data-line="bind"]').waitFor({state:'visible'});assert.equal(await page.locator('[data-line="bind"]').isEnabled(),true);assert.equal(await page.locator('[data-line="flush"]').count(),0);}

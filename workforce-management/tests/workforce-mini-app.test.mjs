@@ -210,6 +210,6 @@ test('Employee trial requires explicit ordinary web entry and has a reciprocal t
  const admin=src('../admin/index.html'),employee=src('../employee/index.html');
  assert.match(admin,/id="modePill"[^>]*>試用版<\/span><a[^>]*id="wfTrialSwitch" href="\.\.\/employee\/\?view=trial"/);
  assert.match(employee,/id="modePill"[^>]*>試用版<\/span><a[^>]*id="wfTrialSwitch" href="\.\.\/admin\/\?view=trial"/);
- assert.match(client,/if\(wfIsEmployeeTrial\(\)\)return 'employee'/);
+ assert.match(client,/if\(wfIsEmployeeTrial\(\)\)return wfTrialEmployee\(\)\?\.role/);assert.match(client,/function wfTrialCanReview\(/);assert.match(client,/function wfGroupSidebar\(/);
  assert.match(client,/function wfEmployeeTrialRender\(/);
 });

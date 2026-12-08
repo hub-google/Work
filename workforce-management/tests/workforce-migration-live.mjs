@@ -13,6 +13,7 @@ async function snap(page,name){await page.screenshot({path:new URL(name+'.png',o
 
 // Screenshot every accessible navigation page, not merely a representative tab.
 // Desktop uses the active sidebar; mobile uses the compact top label when the menu is closed.
+async function clickNav(page,id){const item=page.locator('#nav button[data-tab="'+id+'"]');const group=item.locator('xpath=ancestor::details[1]');if(await group.count()&&await group.getAttribute('open')===null)await group.locator('summary').click();await item.click();}
 async function auditWorkspace(page,prefix){
  const ids=await page.locator('#nav button[data-tab]:not([hidden])').evaluateAll(nodes=>nodes.map(n=>n.dataset.tab));
  assert.ok(ids.length>0,prefix+' has no accessible pages');
@@ -20,7 +21,7 @@ async function auditWorkspace(page,prefix){
   const item=page.locator('#nav button[data-tab="'+id+'"]');
   const mobile=page.viewportSize().width<=760;
   if(mobile)await page.locator('#menuToggle').click();
-  await item.click();
+  await clickNav(page,id);
   await page.waitForFunction(id=>document.querySelector('#nav button.active')?.dataset.tab===id&&document.querySelector('#appContent')?.children.length>0,id);
   await page.evaluate(()=>window.scrollTo(0,0));
   if(mobile)await page.waitForFunction(()=>!document.querySelector('.sidebar').classList.contains('open')&&document.querySelector('.sidebar').getBoundingClientRect().right<=1);
@@ -88,7 +89,7 @@ try{
   try{
    await p.goto(base+'admin/?view=trial');
    await p.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步',null,{timeout:45000});
-   const tab=async id=>{await p.locator('#nav [data-tab="'+id+'"]').click();await p.locator('#appContent .panel, #appContent .org-surface, #appContent .cards').first().waitFor({state:'visible'});assert.equal(await p.getByText('請登入具備設定權限的企業帳號後使用此功能。',{exact:true}).count(),0);};
+   const tab=async id=>{await clickNav(p,id);await p.locator('#appContent .panel, #appContent .org-surface, #appContent .cards').first().waitFor({state:'visible'});assert.equal(await p.getByText('請登入具備設定權限的企業帳號後使用此功能。',{exact:true}).count(),0);};
    for(const id of ['overview','schedule','requests','employees','org','settings','anomalies','line','periods','reports'])await tab(id);
    const download=async(selector,ext)=>{const button=p.locator(selector);await button.waitFor({state:'visible'});const [file]=await Promise.all([p.waitForEvent('download'),button.click()]);assert.ok(file.suggestedFilename().endsWith(ext));assert.equal(await file.failure(),null);};
    await download('[data-action="exportCsv"]','.csv');
@@ -116,14 +117,14 @@ try{
    const chosen=await grant.locator('[name="p_member"]').inputValue();
    await grant.locator('[name="p_review"]').uncheck();
    await grant.locator('[type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});
-   await p.waitForFunction(id=>{const d=JSON.parse(localStorage.getItem('wm_work_trial_v3')||'{}');const u=d.departments?.find(x=>x.name==='平行體系的下級'),m=d.members?.find(x=>x.id===id);return !!u&&u.cross_location===true&&!!u.parent_department_id&&m?.role==='manager'&&m.org_review_enabled===false&&m.org_managed_unit_ids?.includes(u.id);},chosen);
+   await p.waitForFunction(id=>{const d=JSON.parse(localStorage.getItem('wm_work_trial_v4')||'{}');const u=d.departments?.find(x=>x.name==='平行體系的下級'),m=d.members?.find(x=>x.id===id);return !!u&&u.cross_location===true&&!!u.parent_department_id&&m?.role==='manager'&&m.org_review_enabled===false&&m.org_managed_unit_ids?.includes(u.id);},chosen);
    await snap(p,'org-chart-parallel-structures');
    // Create a second manager without changing the seeded employee used in the separate employee trial.
    await child.locator('[data-org="grantUnit"]').first().click();
    const second=p.locator('form[data-form="wf_org_grant_unit"]');
    const candidate=await second.locator('[name="p_member"] option').evaluateAll((xs,first)=>xs.find(x=>x.value&&x.value!==first)?.value,chosen);
    assert.ok(candidate);await second.locator('[name="p_member"]').selectOption(candidate);await second.locator('[type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});
-   const before=await p.evaluate(()=>JSON.parse(localStorage.getItem('wm_work_trial_v3')));
+   const before=await p.evaluate(()=>JSON.parse(localStorage.getItem('wm_work_trial_v4')));
    const unit=before.departments.find(x=>x.name==='平行體系的下級');
    const member=before.members.find(x=>x.role==='employee'&&x.branch_id!==unit.branch_id)||before.members.find(x=>x.role==='employee');
    const payload={format:'work-org-v1',tenant_id:before.tenant.id,units:[],members:[{id:member.id,org_secondary_unit_ids:[unit.id]}]};
@@ -131,17 +132,17 @@ try{
    await p.locator('[data-org="importOrg"]').click();
    await p.locator('form[data-form="wf_org_import"] textarea').fill(JSON.stringify(payload));
    p.once('dialog',d=>d.accept());await p.locator('form[data-form="wf_org_import"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});
-   await p.waitForFunction(({member,unit})=>JSON.parse(localStorage.getItem('wm_work_trial_v3')).members.find(m=>m.id===member)?.org_secondary_unit_ids?.includes(unit),{member:member.id,unit:unit.id});
+   await p.waitForFunction(({member,unit})=>JSON.parse(localStorage.getItem('wm_work_trial_v4')).members.find(m=>m.id===member)?.org_secondary_unit_ids?.includes(unit),{member:member.id,unit:unit.id});
    await p.locator('[data-org="delegation"]').click();
    const delegate=p.locator('form[data-form="wf_org_delegation"]');
    await delegate.locator('[name="principal"]').selectOption(chosen);await delegate.locator('[name="delegate"]').selectOption(candidate);
    for(const cb of await delegate.locator('[name="kinds"]').all())await cb.uncheck();
    await delegate.locator('[name="kinds"][value="leave"]').check();
    await delegate.locator('[type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});
-   await p.waitForFunction(()=>JSON.parse(localStorage.getItem('wm_work_trial_v3')).orgDelegations?.some(g=>g.kinds.length===1&&g.kinds[0]==='leave'&&!g.revoked_at));
+   await p.waitForFunction(()=>JSON.parse(localStorage.getItem('wm_work_trial_v4')).orgDelegations?.some(g=>g.kinds.length===1&&g.kinds[0]==='leave'&&!g.revoked_at));
    await snap(p,'org-advanced-delegation-matrix');
    p.once('dialog',d=>d.accept());await p.locator('[data-org="revokeDelegate"]').first().click();
-   await p.waitForFunction(()=>JSON.parse(localStorage.getItem('wm_work_trial_v3')).orgDelegations?.some(g=>g.revoked_at));
+   await p.waitForFunction(()=>JSON.parse(localStorage.getItem('wm_work_trial_v4')).orgDelegations?.some(g=>g.revoked_at));
    await p.locator('[data-org="history"]').click();await p.locator('form[data-form="wf_org_history"] [type="submit"]').click();
    await p.locator('#wfOrgHistoryResult').getByText('平行體系的下級',{exact:true}).waitFor();await snap(p,'org-history');
    await p.locator('#overlay [data-action="closeModal"]').first().click();
@@ -151,10 +152,10 @@ try{
    const tomorrow=new Date(Date.parse(day+'T12:00:00Z')+86400000).toISOString().slice(0,10);
    await edit.locator('[name="name"]').fill('未來生效單位');await edit.locator('[name="wf_effective"]').fill(tomorrow);
    await edit.locator('[type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});
-   await p.waitForFunction(()=>JSON.parse(localStorage.getItem('wm_work_trial_v3')).orgPlans?.some(x=>x.status==='pending'));
+   await p.waitForFunction(()=>JSON.parse(localStorage.getItem('wm_work_trial_v4')).orgPlans?.some(x=>x.status==='pending'));
    assert.equal(await p.getByRole('heading',{name:'未來生效單位',exact:true}).count(),0);
    await snap(p,'org-effective-plan');p.once('dialog',d=>d.accept());await p.locator('[data-org="cancelPlan"]').first().click();
-   await p.waitForFunction(()=>JSON.parse(localStorage.getItem('wm_work_trial_v3')).orgPlans?.some(x=>x.status==='cancelled'));
+   await p.waitForFunction(()=>JSON.parse(localStorage.getItem('wm_work_trial_v4')).orgPlans?.some(x=>x.status==='cancelled'));
 
    await tab('schedule');await p.locator('[data-action="newTemplate"]').click();await p.locator('form[data-form="template"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});assert.ok((await p.locator('#appContent').innerText()).includes('示範班型'));
    await p.reload();await p.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');
@@ -164,7 +165,7 @@ try{
    await tab('periods');await p.locator('[data-action="monthPreview"]').click();await download('[data-action="monthExport"]','.csv');
    assert.deepEqual(errors,[]);assert.deepEqual(backend,[],'Trial must not use the server database');
    await tab('org');assert.ok((await p.locator('#appContent').innerText()).includes('示範部門'));assert.ok((await p.locator('#appContent').innerText()).includes('demo@example.com'));
-   const fresh=await browser.newContext();try{const other=await fresh.newPage();await other.goto(base+'admin/?view=trial');await other.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');await other.locator('#nav [data-tab="anomalies"]').click();assert.ok((await other.locator('#appContent').innerText()).includes('5 分鐘'));}finally{await fresh.close();}
+   const fresh=await browser.newContext();try{const other=await fresh.newPage();await other.goto(base+'admin/?view=trial');await other.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');await clickNav(other,'anomalies');assert.ok((await other.locator('#appContent').innerText()).includes('5 分鐘'));}finally{await fresh.close();}
    await snap(p,'trial-complete');
   }finally{await trial.close();}
  });
@@ -182,10 +183,10 @@ try{
    const setBreakPunch=async enabled=>{
     await page.locator('#wfTrialSwitch').click();await page.waitForURL('**/admin/?view=trial');
     await page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');
-    await page.locator('#nav [data-tab="settings"]').click();
+    await clickNav(page,'settings');
     const checkbox=page.locator('#wfBreakPunchEnabled');
     await checkbox.setChecked(enabled);await page.locator('[data-wf-save-break-punch]').click();
-    await page.waitForFunction(enabled=>JSON.parse(localStorage.getItem('wm_work_trial_v3')||'{}').attendanceRules?.break_punch_enabled===enabled,enabled);
+    await page.waitForFunction(enabled=>JSON.parse(localStorage.getItem('wm_work_trial_v4')||'{}').attendanceRules?.break_punch_enabled===enabled,enabled);
     await page.locator('#wfTrialSwitch').click();await page.waitForURL('**/employee/?view=trial');
     await page.getByText('立即打卡',{exact:true}).click();
     await punchButtons().first().waitFor({state:'visible'});
@@ -193,9 +194,9 @@ try{
    };
    await setBreakPunch(true);
    await page.reload();await page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');
-   await page.locator('#nav [data-tab="punch"]').click();await punchButtons().first().waitFor({state:'visible'});assert.equal(await punchButtons().count(),4,'Rest punch setting must survive reload');
+   await clickNav(page,'punch');await punchButtons().first().waitFor({state:'visible'});assert.equal(await punchButtons().count(),4,'Rest punch setting must survive reload');
    await setBreakPunch(false);
-   await page.locator('#nav [data-tab="schedule"]').click();
+   await clickNav(page,'schedule');
    await page.locator('[data-wf-employee-schedule="mine"]').waitFor();
    await page.locator('[data-wf-employee-schedule="org"]').click();
    const orgPanel=page.locator('#appContent .panel').first();
@@ -204,39 +205,40 @@ try{
    assert.ok(!(await orgPanel.innerText()).includes('李小宇'));
    await page.locator('#wfTrialSwitch').click();await page.waitForURL('**/admin/?view=trial');
    await page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');
-   await page.locator('#nav [data-tab="org"]').click();
+   await clickNav(page,'org');
    const levelInputs=page.locator('#wfOrgLevelEditor [data-wf-org-level-name]');
-   assert.equal(await levelInputs.count(),2);
+   assert.equal(await levelInputs.count(),3);
    await levelInputs.nth(0).fill('大區');
    await levelInputs.nth(1).fill('工作小隊');
    await page.locator('[data-wf-org-level-add]').click();
-   await levelInputs.nth(2).fill('自訂第三層');
+   await levelInputs.nth(3).fill('自訂第四層');
+   assert.equal(await levelInputs.count(),4);
+   assert.equal(await page.locator('#wfOrgScheduleScope option[value="4"]').textContent(),'自訂第四層');
+   await page.locator('[data-wf-org-level-move="3"][data-step="-1"]').click();
+   assert.equal(await levelInputs.nth(2).inputValue(),'自訂第四層');
+   await page.locator('[data-wf-org-level-move="2"][data-step="1"]').click();
+   await page.locator('[data-wf-org-level-remove="3"]').click();
    assert.equal(await levelInputs.count(),3);
-   assert.equal(await page.locator('#wfOrgScheduleScope option[value="3"]').textContent(),'自訂第三層');
-   await page.locator('[data-wf-org-level-move="2"][data-step="-1"]').click();
-   assert.equal(await levelInputs.nth(1).inputValue(),'自訂第三層');
-   await page.locator('[data-wf-org-level-move="1"][data-step="1"]').click();
-   await page.locator('[data-wf-org-level-remove="2"]').click();
-   assert.equal(await levelInputs.count(),2);
    assert.equal(await page.locator('#wfOrgScheduleScope option[value="1"]').textContent(),'大區');
    await page.locator('#wfOrgScheduleScope').selectOption('1');
    await page.locator('[data-wf-org-scope-save]').click();
-   await page.waitForFunction(()=>{const r=JSON.parse(localStorage.getItem('wm_work_trial_v3')||'{}').attendanceRules;return r?.org_schedule_level===1&&JSON.stringify(r.org_level_names)===JSON.stringify(['大區','工作小隊']);});
+   await page.waitForFunction(()=>{const r=JSON.parse(localStorage.getItem('wm_work_trial_v4')||'{}').attendanceRules;return r?.org_schedule_level===1&&JSON.stringify(r.org_level_names)===JSON.stringify(['大區','工作小隊','組']);});
    await page.reload();await page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');
-   await page.locator('#nav [data-tab="org"]').click();
+   await clickNav(page,'org');
    await page.locator('#wfOrgLevel0').waitFor();
    assert.equal(await page.locator('#wfOrgLevel0').inputValue(),'大區');
    assert.equal(await page.locator('#wfOrgScheduleScope').inputValue(),'1');
    await page.locator('#wfTrialSwitch').click();await page.waitForURL('**/employee/?view=trial');
-   await page.locator('#nav [data-tab="schedule"]').click();
+   await clickNav(page,'schedule');
    await page.locator('[data-wf-employee-schedule="org"]').click();
-   await orgPanel.getByText('可見範圍：營運處',{exact:false}).waitFor();
-   assert.ok((await orgPanel.innerText()).includes('李小宇'));
+   await orgPanel.getByText('可見範圍：總店營運處',{exact:false}).waitFor();
+   assert.ok((await orgPanel.innerText()).includes('許雅婷'));
+   assert.ok(!(await orgPanel.innerText()).includes('李小宇'));
    await page.locator('[data-wf-employee-schedule="mine"]').click();
    assert.ok(!(await page.locator('#appContent').innerText()).includes('李小宇'));
-   await page.locator('#nav [data-tab="punch"]').click();
+   await clickNav(page,'punch');
    await page.locator('[data-action="clock"][data-kind="IN"]').click();await page.waitForFunction(()=>document.querySelector('#appContent')?.innerText.includes('上班未結束'));
-   await page.locator('#nav [data-tab="anomalies"]').click();
+   await clickNav(page,'anomalies');
    assert.equal(await page.locator('[data-extra="anomalyExplain"]').count(),4);
    assert.equal(await page.locator('[data-extra="anomalyOwnCorrection"]').count(),2);
    const an=page.locator('[data-extra="anomalyExplain"]').first();const anomalyId=await an.getAttribute('data-id');await an.click();
@@ -246,13 +248,21 @@ try{
    assert.ok((await page.locator('form[data-form="request"] [name="correction_type"]').inputValue()).includes('漏'));
    await page.locator('#overlay [data-action="closeModal"]').first().click();
    await page.locator('#wfTrialSwitch').click();await page.waitForURL('**/admin/?view=trial');await page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');
-   await page.locator('#nav [data-tab="anomalies"]').click();await page.locator('[data-extra="anomalyManageView"]').click();
+   await clickNav(page,'anomalies');await page.locator('[data-extra="anomalyManageView"]').click();
    await page.getByText('測試異常說明',{exact:true}).waitFor();await page.locator('[data-extra="anomalyResolve"][data-id="'+anomalyId+'"]').click();
    await page.locator('form[data-form="attendance_resolve"] textarea').fill('主管確認完成');await page.locator('form[data-form="attendance_resolve"] [type="submit"]').click();await page.getByText('主管確認完成',{exact:true}).waitFor();await snap(page,'anomaly-manager-resolution');
-   await page.locator('#wfTrialSwitch').click();await page.waitForURL('**/employee/?view=trial');await page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');await page.locator('#nav [data-tab="anomalies"]').click();await page.getByText('主管確認完成',{exact:true}).waitFor();assert.equal(await page.locator('[data-extra="anomalyExplain"][data-id="'+anomalyId+'"]').count(),0);await snap(page,'anomaly-employee-resolved');
-   await page.locator('#nav [data-tab="requests"]').click();await page.locator('[data-action="newLeaveRequest"]').click();await page.locator('[name="reason"]').fill('員工試用驗收');await page.locator('form[data-form="request"] [type="submit"]').click();await page.locator('#overlay').waitFor({state:'hidden'});await page.getByText('員工試用驗收',{exact:true}).waitFor();
-   await page.locator('#nav [data-tab="inbox"]').click();await page.getByText('本週班表已發布',{exact:true}).waitFor();await page.locator('[data-action="readNotice"]').first().click();await page.getByText('已讀',{exact:true}).waitFor();
-   await page.reload();await page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');await page.locator('#nav [data-tab="requests"]').click();await page.getByText('員工試用驗收',{exact:true}).waitFor();
+   await page.locator('#wfTrialSwitch').click();await page.waitForURL('**/employee/?view=trial');await page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');await clickNav(page,'anomalies');await page.getByText('主管確認完成',{exact:true}).waitFor();assert.equal(await page.locator('[data-extra="anomalyExplain"][data-id="'+anomalyId+'"]').count(),0);await snap(page,'anomaly-employee-resolved');
+   await clickNav(page,'requests');await page.locator('[data-action="newLeaveRequest"]').click();await page.locator('[name="reason"]').fill('員工試用驗收');await page.locator('form[data-form="request"] [type="submit"]').click();await page.locator('#overlay').waitFor({state:'hidden'});await page.getByText('員工試用驗收',{exact:true}).waitFor();
+   // Middle manager may review assigned subordinate requests, not their own or another tree.
+   await clickNav(page,'approvals');const queue=page.locator('#appContent');
+   assert.ok((await queue.innerText()).includes('陳小美'));assert.ok(!(await queue.innerText()).includes('李小宇'));assert.ok(!(await queue.innerText()).includes('員工試用驗收'));
+   await snap(page,'trial-middle-review');page.once('dialog',d=>d.accept());
+   await queue.getByRole('row').filter({hasText:'陳小美'}).getByRole('button',{name:'核准',exact:true}).click();await queue.getByRole('row').filter({hasText:'陳小美'}).getByText('已核准',{exact:true}).waitFor();
+   await clickNav(page,'overview');await page.locator('#wfTrialRole').selectOption('W006');
+   await clickNav(page,'approvals');const upperRow=queue.getByRole('row').filter({hasText:'員工試用驗收'});await upperRow.waitFor();await snap(page,'trial-superior-review');page.once('dialog',d=>d.accept());await upperRow.getByRole('button',{name:'核准',exact:true}).click();await upperRow.getByText('已核准',{exact:true}).waitFor();
+   await clickNav(page,'overview');await page.locator('#wfTrialRole').selectOption('W002');await clickNav(page,'requests');await queue.getByRole('row').filter({hasText:'員工試用驗收'}).getByText('已核准',{exact:true}).waitFor();await snap(page,'trial-middle-approved');
+   await clickNav(page,'inbox');await page.getByText('本週班表已發布',{exact:true}).waitFor();await page.locator('[data-action="readNotice"]').first().click();await page.getByText('已讀',{exact:true}).waitFor();
+   await page.reload();await page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');await clickNav(page,'requests');await page.getByText('員工試用驗收',{exact:true}).waitFor();
    await page.locator('#wfTrialSwitch').click();await page.waitForURL('**/admin/?view=trial');await page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');assert.deepEqual(backend,[]);
   }finally{await ctx.close();}
  });
@@ -314,10 +324,10 @@ try{
     assert.ok(approved.ok(),'主管補卡核准失敗');const approval=await approved.json();assert.equal((approval.id?approval:approval[0]).status,'approved');
     await approve.waitFor({state:'hidden'});await snap(reviewer.page,'anomaly-correction-approved-manager');
    }finally{await reviewer.ctx.close();}
-   await staff.page.locator('#refreshBtn').click();await staff.page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');await staff.page.locator('#menuToggle').click();await staff.page.locator('#nav [data-tab="requests"]').click();
+   await staff.page.locator('#refreshBtn').click();await staff.page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');await staff.page.locator('#menuToggle').click();await clickNav(staff.page,'requests');
    const reasonButton=staff.page.locator('[data-extra="requestHistoryReason"][data-id="'+correctionId+'"]');await reasonButton.waitFor({timeout:45000});const resultRow=reasonButton.locator('xpath=ancestor::tr');assert.ok((await resultRow.innerText()).includes('已核准'),'員工未看到補卡核准狀態');await snap(staff.page,'anomaly-correction-approved-employee');
    await reasonButton.click();await staff.page.locator('#overlay').getByText(correctionTag,{exact:false}).waitFor();await staff.page.locator('#overlay [data-action="closeModal"]').first().click();
-   await staff.page.locator('#menuToggle').click();await staff.page.locator('#nav [data-tab="anomalies"]').click();await query(staff.page);
+   await staff.page.locator('#menuToggle').click();await clickNav(staff.page,'anomalies');await query(staff.page);
    // The fixed QA case is reusable for read-only regression after the first verified resolution.
    const explain=card.locator('[data-extra="anomalyExplain"]');
    if(await explain.count()){
@@ -326,7 +336,7 @@ try{
    }
    await snap(staff.page,'anomaly-real-staff-mobile');
    owner=await login('owner','admin/?view=login',{width:1280,height:800});
-   await owner.page.locator('#nav [data-tab="anomalies"]').click();await owner.page.locator('[data-extra="anomalyManageView"]').click();await query(owner.page);
+   await clickNav(owner.page,'anomalies');await owner.page.locator('[data-extra="anomalyManageView"]').click();await query(owner.page);
    const managed=owner.page.locator('[data-anomaly-id="'+fixture+'"]');await managed.getByText('正式QA本人說明驗收',{exact:true}).waitFor();
    const resolve=managed.locator('[data-extra="anomalyResolve"]');
    if(await resolve.count()){

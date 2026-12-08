@@ -17,7 +17,7 @@ function dateShift(days){
  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  return new Date(Date.parse(today+'T12:00:00Z')+86400000*days).toISOString().slice(0,10);
 }
-const nav=(p,name)=>p.locator('#nav [data-tab="'+name+'"]').click();
+const nav=async(p,name)=>{const item=p.locator('#nav [data-tab="'+name+'"]'),group=item.locator('xpath=ancestor::details[1]');if(await group.count()&&await group.getAttribute('open')===null)await group.locator('summary').click();await item.click();};
 const click=(p,action)=>p.locator('[data-action="'+action+'"]').click();
 const waitEnabled=(p,selector)=>p.waitForFunction(s=>document.querySelector(s)?.disabled===false,selector);
 

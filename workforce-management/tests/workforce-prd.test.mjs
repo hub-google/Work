@@ -459,10 +459,12 @@ test('Customer-facing copy omits internal platform names and specification IDs',
 test('local trial uses durable isolated data and default attendance settings can be saved',async()=>{
  const store=new Map();let serial=0;const fakeStorage={getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)};
  const start=src.indexOf("const wfTrialKey="),end=src.indexOf("async function query(",start);
- const context=vm.createContext({localStorage:fakeStorage,structuredClone,crypto:{randomUUID:()=>String(++serial)},banner:()=>{},render:()=>{},closeModal:()=>{},DEMO_ID:'demo-test',today:()=> '2026-12-08',dayAdd:(s,n)=>{const d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);},taiDay:s=>s.slice(0,10)});
+ const context=vm.createContext({wfIsEmployeeTrial:()=>context.employeeTrial===true,kind:x=>x,localStorage:fakeStorage,structuredClone,crypto:{randomUUID:()=>String(++serial)},banner:()=>{},render:()=>{},closeModal:()=>{},DEMO_ID:'demo-test',today:()=> '2026-12-08',dayAdd:(s,n)=>{const d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);},taiDay:s=>s.slice(0,10)});
  const orgStart=src.indexOf('function wfOrgSnapshotLocal('),orgEnd=src.indexOf('function wfOrgPayload(',orgStart);
- vm.runInContext(src.slice(start,end)+src.slice(orgStart,orgEnd)+"\nconst app={data:wfTrialRead()};function branch(id){return app.data.branches.find(b=>b.id===id)}",context);
- const seed=await vm.runInContext("demo()",context);assert.equal(seed.members.length,5);assert.equal(seed.branches.length,2);assert.ok(seed.branches[0].gps_required);assert.ok(seed.punches.length>0);
+ const actorStart=src.indexOf('function wfTrialActor('),actorEnd=src.indexOf('function wfTrialReviewQueue(',actorStart);
+ const chainStart=src.indexOf('function wfOrgChain('),chainEnd=src.indexOf('function wfOrgMaxDepth(',chainStart);
+ vm.runInContext(src.slice(start,end)+src.slice(orgStart,orgEnd)+src.slice(actorStart,actorEnd)+src.slice(chainStart,chainEnd)+"\nconst app={trialEmployeeCode:'W002',data:null};app.data=wfTrialRead();function branch(id){return app.data.branches.find(b=>b.id===id)}",context);
+ const seed=await vm.runInContext("demo()",context);assert.equal(seed.members.length,12);assert.equal(seed.departments.length,6);assert.equal(seed.departments.filter(u=>!u.parent_department_id).length,2);for(const u of seed.departments){assert.equal(seed.members.filter(m=>m.role==='manager'&&m.org_managed_unit_ids?.includes(u.id)).length,1);}assert.equal(seed.branches.length,2);assert.ok(seed.branches[0].gps_required);assert.ok(seed.punches.length>0);
  vm.runInContext("wfTrialSave('attendance_rule',{grace_minutes:'5',anomaly_sla_hours:'48',quiet_from:'22:00:00',quiet_until:'08:00:00'});wfTrialMemory=null",context);
  const saved=await vm.runInContext("demo()",context);assert.equal(saved.attendanceRules.quiet_from,'22:00');assert.equal(saved.attendanceRules.grace_minutes,5);
  vm.runInContext("wfTrialSave('attendance_rule',{grace_minutes:'7',anomaly_sla_hours:'48',quiet_from:'22:00',quiet_until:'08:00'});wfTrialMemory=null",context);
@@ -472,6 +474,22 @@ test('local trial uses durable isolated data and default attendance settings can
  await vm.runInContext("demo('leave_grant',{member_id:app.data.members[2].id,leave_kind:'annual',year:'2026',hours:'96'})",context);
  vm.runInContext("wfTrialMemory=null",context);
  const reloaded=await vm.runInContext("demo()",context);assert.ok(reloaded.departments.some(d=>d.name==='本機測試部門'));assert.equal(reloaded.leaveBalances[seed.members[2].id].find(p=>p.label==='特別休假').granted_hours,96);
+ // Exercise the actual local action implementation as a middle manager and superior.
+ context.employeeTrial=true;
+ const byCode=code=>seed.members.find(m=>m.employee_code===code),mid=byCode('W002'),upper=byCode('W006'),staff=byCode('W003'),external=byCode('W005');
+ assert.equal(mid.reports_to,upper.id);assert.equal(staff.reports_to,mid.id);
+ const own=seed.requests.find(r=>r.member_id===mid.id),under=seed.requests.find(r=>r.member_id===staff.id),other=seed.requests.find(r=>r.member_id===external.id);
+ context.ownId=own.id;context.underId=under.id;context.otherId=other.id;context.midId=mid.id;
+ await assert.rejects(vm.runInContext("demo('decide',{id:ownId,status:'approved'})",context),/沒有審核權限/);
+ await assert.rejects(vm.runInContext("demo('decide',{id:otherId,status:'approved'})",context),/沒有審核權限/);
+ await vm.runInContext("demo('decide',{id:underId,status:'approved'})",context);
+ assert.equal((await vm.runInContext("demo()",context)).requests.find(r=>r.id===under.id).status,'approved');
+ await vm.runInContext("demo('request',{member_id:midId,kind:'leave',leave_kind:'personal',starts_at:'2026-12-10T01:00:00Z',ends_at:'2026-12-10T03:00:00Z',reason:'中階簽核測試'})",context);
+ const sent=(await vm.runInContext("demo()",context)).requests.find(r=>r.reason==='中階簽核測試');assert.equal(sent.reviewer_member_id,upper.id);context.sentId=sent.id;
+ await assert.rejects(vm.runInContext("demo('decide',{id:sentId,status:'approved'})",context),/沒有審核權限/);
+ vm.runInContext("app.trialEmployeeCode='W006'",context);
+ await vm.runInContext("demo('decide',{id:sentId,status:'approved'})",context);
+ const reviewed=await vm.runInContext("demo()",context);assert.equal(reviewed.requests.find(r=>r.id===sent.id).status,'approved');assert.ok(reviewed.notifications.some(n=>n.recipient_member_id===mid.id&&n.title==='申請審核結果'));
  assert.doesNotMatch(src,/\/rpc\/wm_demo_/);
 });
 
