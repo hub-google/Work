@@ -174,3 +174,17 @@ test('Marketing directs staff to ordinary HTTPS employee portal, without MINI or
  assert.ok(client.includes("const wfOfficialAccountUrl='https://line.me/R/ti/p/%40415aaykm'"));
  assert.match(client,/function wfEmployeeEntry\(params=\{\}\)/);
 });
+
+
+test('Trial status and sign-in entry are not duplicated across workspaces',()=>{
+ const app=src('../app.js');
+ assert.ok(app.includes("identity.hidden=app.mode==='demo'||!app.token"));
+ assert.ok(app.includes("identity.textContent=identity.hidden?'':"));
+ for(const p of ['../admin/index.html','../employee/index.html','../mini/index.html']){
+  const html=src(p);
+  assert.equal((html.match(/id="modePill"/g)||[]).length,1);
+  assert.equal((html.match(/id="authBtn"/g)||[]).length,1);
+  assert.ok(!html.includes('id="switchReal"'));
+  assert.ok(html.includes('共用示範資料'));
+ }
+});

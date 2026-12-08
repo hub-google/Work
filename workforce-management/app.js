@@ -835,7 +835,7 @@ function render(){
  $('modePill').textContent=app.mode==='demo'?'試用版':'企業模式';
  $('modePill').className='pill '+(app.mode==='demo'?'demo-pill':'real-pill');
  $('demoBanner').hidden=app.mode!=='demo';
- $('authBtn').textContent=app.token?'登出':'企業登入';
+ $('authBtn').textContent=app.token?'登出':'企業登入／註冊';
  $('tenantPicker').hidden=app.mode==='demo'||app.tenants.length<2;
  $('tenantPicker').innerHTML=app.tenants.map(t=>'<option value="'+esc(t.id)+'" '+(t.id===app.tenantId?'selected':'')+'>'+esc(t.name)+'</option>').join('');
  const pending=app.data?.requests?.filter(x=>x.status==='pending').length||0;
@@ -1298,7 +1298,7 @@ for(const event of ['offline','online'])window.addEventListener(event,()=>{
 $('menuToggle').onclick=()=>document.querySelector('.sidebar').classList.toggle('open');
 $('refreshBtn').onclick=()=>reload();
 $('authBtn').onclick=()=>app.token?logout():showAuth();
-$('switchReal').onclick=()=>{app.mode='real';app.tenantId='';app.data=null;app.tab='overview';wfWebRoute('login');render();showAuth();};
+
 $('tenantPicker').onchange=async e=>{
  const tenant=e.target.value;
  if(tenant===app.tenantId)return;
@@ -5258,7 +5258,7 @@ TABS.org=['組織與權限','設定部門、主管隸屬與員工帳號，審核
   anchor.insertAdjacentHTML('afterend','<button type="button" data-tab="org"><span>♧</span> 組織與權限</button>');
  }
  const label=document.createElement('span');
- label.className='top-identity';label.id='wfIdentity';label.setAttribute('aria-label','目前登入身分');
+ label.className='top-identity';label.id='wfIdentity';label.hidden=true;label.setAttribute('aria-label','目前登入身分');
  const signIn=$('authBtn');signIn?.parentElement?.insertBefore(label,signIn);
 })();
 const WF_ROLES={owner:'企業總管理者',hr:'人資管理者',manager:'部門／團隊主管',employee:'一般員工'};
@@ -5464,8 +5464,8 @@ render=function(){
  const identity=$('wfIdentity');
  if(identity){
   const me=wfMyMember();
-  identity.textContent=app.mode==='demo'?'試用版':app.token?
-   (me?.display_name||app.user?.email||'已登入')+' · '+(WF_ROLES[role()]||'員工'):'尚未登入';
+  identity.hidden=app.mode==='demo'||!app.token;
+  identity.textContent=identity.hidden?'':(me?.display_name||app.user?.email||'已登入')+' · '+(WF_ROLES[role()]||'員工');
   identity.title=app.data?.tenant?.name||'';
  }
  if(app.data&&app.tab==='org')wfOrgView();
