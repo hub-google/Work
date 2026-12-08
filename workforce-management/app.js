@@ -162,7 +162,7 @@ const wfTrialKey='wm_work_trial_v4'; // Prior trial data stays in the old local 
 let wfTrialMemory=null;
 function wfTrialPersist(data){
  let saved=null;try{saved=JSON.parse(localStorage.getItem(wfTrialKey)||'null');}catch{}
- if(saved?.tenant?.id===DEMO_ID&&(saved.trialRevision||null)!==(data.trialRevision||null))throw Error('其他分頁已更新試用資料，請重新整理再操作');
+ if(saved?.tenant?.id===DEMO_ID&&(saved.trialRevision||null)!==(data.trialRevision||null)){wfTrialSetup.gps.clear();wfTrialSetup.attendance=null;wfTrialSetup.cutoff=null;wfTrialSetup.orgMembers.clear();wfTrialSetup.orgDepartments=[];throw Error('其他分頁已更新試用資料，請重新整理再操作');}
  wfOrgTrialCapture(data);data.trialRevision=crypto.randomUUID();wfTrialMemory=structuredClone(data);
  try{localStorage.setItem(wfTrialKey,JSON.stringify(wfTrialMemory));}catch{banner('瀏覽器無法保存本機資料，本次操作仍有效，關閉後可能遺失。',true);}
  wfTrialSetup.gps.clear();wfTrialSetup.attendance=null;wfTrialSetup.cutoff=null;wfTrialSetup.orgMembers.clear();wfTrialSetup.orgDepartments=[];
@@ -746,7 +746,7 @@ async function wfOpenRequestTimeline(id){
   body.innerHTML='<p>目前申請狀態：'+status(result.status)+'</p>'+
    '<p class="muted">部分主管同意不代表申請已核准，仍須等待所有必要主管完成審核。</p>'+
    (result.rows.length?table(['時間（台灣）','簽核動作'],result.rows.map(r=>tr([esc(taiStamp(r.when)),esc(r.event)]))):
-    '<p>目前查不到審核紀錄。</p>');
+    '<p>查不到可核對的簽核紀錄，不代表沒有進行過審核。</p>');
  }catch(error){if(live())body.textContent=wfUserError(error);}
 }
 const wfHistoryKinds=[['all','全部'],['leave','請假'],['overtime','加班'],['correction','補卡']];
@@ -4226,7 +4226,7 @@ async function wfScheduleExportRows(context,check){
  const {date,view,tenant,user,snapshot,mode}=context;
  const headers=['員工編號','姓名','門市','開始時間','結束時間','狀態'];
  if(mode==='demo'){
-  if(!Array.isArray(snapshot?.shifts))throw Error('示範資料快照不完整，未下載');
+  if(!Array.isArray(snapshot?.shifts)||snapshot.shifts.some(s=>!s.id||!s.member_id||!Number.isFinite(Date.parse(s.starts_at))||!Number.isFinite(Date.parse(s.ends_at))))throw Error('示範資料快照不完整，未下載');
   return [headers,...calendarRows().map(s=>[person(s.member_id)?.employee_code||'',
    person(s.member_id)?.display_name||'',branch(s.branch_id)?.name||'',taiStamp(s.starts_at),taiStamp(s.ends_at),s.status])];
  }

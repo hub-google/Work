@@ -102,20 +102,20 @@ test('Swap submit guard accepts only fresh and authorized distinct published shi
 test('Swaps must be blocked on Enter submission when synchronization failed',()=>{
  assert.match(swap,/document\.addEventListener\('submit',event=>/);
  assert.match(swap,/event\.stopImmediatePropagation\(\)/);
- assert.match(swap,/workforceSwapCanSubmit\(form,swapFormCache\.get\(form\)\)/);
+ assert.match(swap,/workforceSwapCanSubmit\(form,cache\)/);assert.match(swap,/cache\?\.scope===window\.wfSwapContext\?\.scope\(\)/);assert.doesNotMatch(swap,/wm_demo_api/);
 });
 
 const publishTenant='fixture-company';
 const draftAt='2026-12-04T09:10:11.123456+00:00';
 const draftId=n=>'82000000-0000-4000-8000-'+String(n).padStart(12,'0');
 function batchFixture({send=async()=>[],isManager=true}={}){
- const from=app.indexOf('const WF_BATCH_DRAFT_LIMIT='),until=app.indexOf('function exportCalendar()',from);
+ const from=app.indexOf('const WF_BATCH_DRAFT_LIMIT='),until=app.indexOf('let wfStaffingCoverage=',from);
  assert.ok(from>=0&&until>from,'manager batch publication must exist');
  const state={mode:'real',token:'auth',tenantId:publishTenant,tab:'schedule',scheduleView:'week',date:'2026-12-04'};
  const drafts=[1,2,3].map(n=>({id:draftId(n),updated_at:draftAt,status:'draft',tenant_id:publishTenant}));
  const requests=[];
  const view=new Function('app','manager','wfWorkspaceScope','calendarRows','call',
-  app.slice(from,until)+';return {wfBatchViewKey,wfBatchDrafts,wfPublishSelectedDrafts};')(
+  'function wfCanEditSchedule(){return manager();}'+app.slice(from,until)+';return {wfBatchViewKey,wfBatchDrafts,wfPublishSelectedDrafts};')(
   state,()=>isManager,()=>state.mode+'|'+state.tenantId+'|'+state.token,()=>drafts,
   async(path,method,data,token,retry)=>{requests.push({path,method,data,token,retry});return send();});
  return {state,drafts,requests,view,run:(rows,key=view.wfBatchViewKey())=>view.wfPublishSelectedDrafts(rows,key)};
@@ -176,7 +176,7 @@ function staffingFixture({actor='owner',answer}={}){
  const state={mode:'real',token:'token',tenantId:tenant,tab:'schedule',scheduleView:'day',date:'2026-03-29',
   user:{id:user},data:{branches:[{id:branch,tenant_id:tenant,name:'QA store'}]}};
  const calls=[];
- const a=app.indexOf('let wfStaffingCoverage='),b=app.indexOf('function exportCalendar()',a);
+ const a=app.indexOf('let wfStaffingCoverage='),b=app.indexOf("document.addEventListener('change',event=>",a);
  assert.ok(a>=0&&b>a,'read-only authoritative published coverage must exist');
  const helpers=new Function('app','role','wfWorkspaceScope','dayAdd','query','render','options','panel','tr','esc','taiStamp','table','wfAdminMode',
   app.slice(a,b)+';return {wfStaffingDays,wfStaffingWindows,wfPublishedCoverageSlices,wfReadTenantKeyset,wfRunStaffingCoverage,wfStaffingPanel,value:()=>wfStaffingCoverage};')(
@@ -580,7 +580,7 @@ function activeCalendarFixture({canManage=true,confirmChange,patchResult}={}){
  const part=(start,end)=>{const a=app.indexOf(start),b=app.indexOf(end,a+start.length);assert.ok(a>0&&b>a);return app.slice(a,b);};
  const env=new Function('app','URLSearchParams','manager','today','taiDay','taiTime','taiStamp','dayAdd','personLabel','branch','status','rowButtons',
   'heading','panel','table','tr','esc','$','wfWorkspaceScope','confirm','call','action','document',
-  part('function schedule(){','// The status is inferred')+part('function calendarRows(){','// Explicit review before publishing')+
+  'function wfCanEditSchedule(){return manager();}'+part('function schedule(){','// The status is inferred')+part('function calendarRows(){','// Explicit review before publishing')+
   part('function dateCard(', "$('appContent').addEventListener('change'")+
   ';function render(){schedule();} return {schedule,calendarRows,dateCard,wfStepScheduleDate,wfChangeVisibleShiftStatus,wfPatchSingleShiftStatus,wfSelectScheduleMonthDay,wfScheduleMonthFocus};')(
    state,URLSearchParams,()=>canManage,()=> '2027-01-20',
@@ -691,7 +691,7 @@ function employeeCalendarFixture({onGet,adjustCount,roleValue='employee',mode='r
  const nodeSrc=calendar+dates+roleCode+scheduleSrc+part('function dateCard(', "$('appContent').addEventListener('change'");
  const f=new Function('app','URLSearchParams','manager','role','today','taiDay','taiTime','taiStamp','dayAdd','personLabel','branch','status','rowButtons',
   'heading','panel','table','tr','esc','$','wfWorkspaceScope','query','call','wfReadTenantKeyset','onDraw',
-  nodeSrc+' function render(){onDraw();schedule();} return {render,schedule,calendarRows,wfLoadPeriodCalendar,wfPeriodCalendarContext,wfPeriodCalendarCurrent,wfReadPeriodCalendarRows,drop:()=>{wfPeriodCalendarState=null;}};')(
+  'function wfCanEditSchedule(){return manager();}'+nodeSrc+' function render(){onDraw();schedule();} return {render,schedule,calendarRows,wfLoadPeriodCalendar,wfPeriodCalendarContext,wfPeriodCalendarCurrent,wfReadPeriodCalendarRows,drop:()=>{wfPeriodCalendarState=null;}};')(
    state,URLSearchParams,()=>roleValue!=='employee'||mode==='demo',()=>roleValue,()=> '2027-01-31',taiDay,String,String,dayAdd,
    id=>id===own?'本人虛構':'同事虛構',()=>({name:'虛構分店'}),
    s=>'<i>'+s+'</i>',()=>'',()=>{},(title,body)=>'<section>'+title+body+'</section>',(head,records)=>records.join(''),r=>r.join('|'),String,()=>ui,
@@ -813,7 +813,7 @@ function movePreviewFixture({freshRow,roleChange,recheck,mode='real'}={}){
  const writes=[],reads=[];
  const a=app.indexOf('let wfShiftMove=null'),b=app.indexOf("async function commitShiftMove(",a);
  const make=new Function('app','manager','calendarRows','role','wfWorkspaceScope','wfVerifyScopedScheduleRole','query','action',
-  app.slice(a,b)+';return {wfShiftMoveSource,wfShiftMoveCurrent,wfShiftLocal,wfShiftMovePreview,wfSaveShiftMove};');
+  'function wfCanEditSchedule(){return manager();}'+app.slice(a,b)+';return {wfShiftMoveSource,wfShiftMoveCurrent,wfShiftLocal,wfShiftMovePreview,wfSaveShiftMove};');
  const scope=()=>state.tenantId+'|'+state.user.id;
  const flow=make(state,()=>true,()=>state.data.shifts,()=> 'manager',scope,async(t,u,acting,check)=>{
   check();assert.deepEqual([t,u,acting],[tenant,user,'manager']);reads.push('role');

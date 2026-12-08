@@ -490,6 +490,23 @@ test('local trial uses durable isolated data and default attendance settings can
  vm.runInContext("app.trialEmployeeCode='W006'",context);
  await vm.runInContext("demo('decide',{id:sentId,status:'approved'})",context);
  const reviewed=await vm.runInContext("demo()",context);assert.equal(reviewed.requests.find(r=>r.id===sent.id).status,'approved');assert.ok(reviewed.notifications.some(n=>n.recipient_member_id===mid.id&&n.title==='申請審核結果'));
+ // Both sides must consent, and the manager must be authorized for both.
+ const swapData=await vm.runInContext("demo()",context),recipient=byCode('W011'),future=new Date(Date.now()+30*86400000).toISOString(),finish=new Date(Date.parse(future)+3600000).toISOString();
+ const sourceShift={id:'test-swap-source',member_id:staff.id,branch_id:staff.branch_id,status:'published',starts_at:future,ends_at:finish},targetShift={...sourceShift,id:'test-swap-target',member_id:recipient.id};
+ swapData.shifts.push(sourceShift,targetShift);context.swapData=swapData;
+ vm.runInContext("wfTrialPersist(swapData);app.trialEmployeeCode='W003'",context);
+ await vm.runInContext("demo('swap_create',{source_shift_id:'test-swap-source',target_shift_id:'test-swap-target',reason:'雙向換班測試'})",context);
+ const swap=(await vm.runInContext("demo()",context)).requests.find(r=>r.reason==='雙向換班測試');context.swapId=swap.id;
+ await assert.rejects(vm.runInContext("demo('swap_accept',{id:swapId,accepted:true})",context),/只有被交換員工/);
+ vm.runInContext("app.trialEmployeeCode='W002'",context);
+ await assert.rejects(vm.runInContext("demo('swap_review',{id:swapId,approved:true})",context),/尚未同意/);
+ vm.runInContext("app.trialEmployeeCode='W011'",context);
+ await vm.runInContext("demo('swap_accept',{id:swapId,accepted:true})",context);
+ vm.runInContext("app.trialEmployeeCode='W002'",context);
+ await vm.runInContext("demo('swap_review',{id:swapId,approved:true})",context);
+ const swapped=await vm.runInContext("demo()",context);assert.equal(swapped.requests.find(r=>r.id===swap.id).status,'approved');assert.equal(swapped.shifts.find(s=>s.id===sourceShift.id).member_id,recipient.id);assert.equal(swapped.shifts.find(s=>s.id===targetShift.id).member_id,staff.id);
+ assert.ok(swapped.notifications.some(n=>n.recipient_member_id===recipient.id&&n.title==='換班審核結果'));
+ vm.runInContext("app.trialEmployeeCode='W006'",context);
  const stale=await vm.runInContext("demo()",context);context.stale=stale;
  await vm.runInContext("demo('request',{member_id:app.data.members.find(m=>m.employee_code==='W006').id,kind:'leave',leave_kind:'personal',starts_at:'2026-12-10T01:00:00Z',ends_at:'2026-12-10T03:00:00Z',reason:'跨分頁更新'})",context);
  assert.throws(()=>vm.runInContext("wfTrialPersist(stale)",context),/其他分頁已更新/);

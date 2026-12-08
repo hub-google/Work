@@ -156,7 +156,7 @@ test('spreadsheet-safe sample branch references round trip without broadening or
  assert.equal(f.writes.length+ambiguous.writes.length,0);
 });
 
-test('hourly is a distinct real employment type and the trial refuses a lossy import',()=>{
+test('hourly is a distinct employment type preserved by both real and local trial import',()=>{
  const f=fixture(),csv='employee_code,name,branch,employment_type\nHOURS-A,Fixture A,Main Branch,計時\nHOURS-B,Fixture B,Main Branch,hourly';
  let parsed=f.env.csvRows(csv);
  assert.equal(parsed.issues.length,0);
@@ -164,7 +164,7 @@ test('hourly is a distinct real employment type and the trial refuses a lossy im
  assert.match(f.env.wfCsvPreviewMarkup(parsed),/員工／計時/);
  f.app.mode='demo';
  parsed=f.env.csvRows(csv);
- assert.equal(parsed.rows.length,0);
- assert.equal(parsed.issues.length,2);
- assert.match(parsed.issues[0].reasons[0],/試用版無法保存計時類型/);
+ assert.equal(parsed.rows.length,2);
+ assert.equal(parsed.issues.length,0);
+ assert.equal(parsed.rows.map(x=>x.employment_type).join(','),'hourly,hourly');
 });

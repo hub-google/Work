@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 const source=readFileSync(new URL('../app.js',import.meta.url),'utf8');
 const start=source.indexOf('let wfMiniInitPromise=null;');
 const bindingStart=source.indexOf('async function connectWorkforceLine(){',start);
-const bindingEnd=source.indexOf('\nif(wfMiniMode){',bindingStart);
+const bindingEnd=source.indexOf('\nif(wfMiniMode&&!wfEmployeeMode){',bindingStart);
 assert.ok(start>0&&bindingStart>start&&bindingEnd>bindingStart,'WF MINI functions must be found');
 
 const initFragment=source.slice(start,bindingStart);
@@ -20,10 +20,10 @@ const labels={developing:'開發測試',review:'送審測試',published:'正式�
 function makeInit(environment,overrides=null){
  const initCalls=[];
  const lineEndpoint=async()=>({miniEnvironments:overrides||environments});
- const loadLineSdk=async()=>({init:async options=>{initCalls.push(options);},isLoggedIn:()=>true});
+ const loadLineSdk=async()=>({init:async options=>{initCalls.push(options);},isLoggedIn:()=>true,isInClient:()=>true});
  const make=new Function('wfMiniMode','wfMiniEnvironment','wfMiniEnvironmentNames',
   'lineEndpoint','loadLineSdk','$','wfMiniOpenRequestedTab',
-  initFragment+';return initializeWFMini;');
+  'let wfMiniClientReady=false;const wfEmployeeMode=false;function render(){}function initializeOrgInvite(){}'+initFragment+';return initializeWFMini;');
  return {initialize:make(true,environment,labels,lineEndpoint,loadLineSdk,()=>null,()=>{}),initCalls};
 }
 test('Mocked LINE SDK receives correct distinct LIFF ID for each environment',async()=>{
@@ -47,23 +47,23 @@ test('Missing channel configuration must not fall back to another LINE channel',
  await assert.rejects(initialize(),/尚未設定工作怪獸/);
 });
 
-function makeConnect({mode='real',token='supabase-jwt',lineLoggedIn=true}={}){
+function makeConnect({mode='real',token='supabase-jwt',lineLoggedIn=true,employeeMode=false}={}){
  const app={mode,token,tenantId:'123e4567-e89b-12d3-a456-426614174000'};
  const calls=[],login=[],banners=[];
  const liff={isLoggedIn:()=>lineLoggedIn,getIDToken:()=>lineLoggedIn?'token-from-line':null,
-  login:options=>{login.push(options);}};
+  login:options=>{login.push(options);},init:async()=>{}};
  const lineEndpoint=async data=>{
   calls.push(data||{action:'get_config'});
-  if(!data)return {miniEnvironments:environments};
+  if(!data)return {miniEnvironments:environments,liffId:'2012649404-nz3TBQdG'};
   if(data.action==='bind')return {linked:true};
   throw new Error('unexpected endpoint call');
  };
  const make=new Function('app','wfMiniMode','wfMiniEnvironment','lineEndpoint',
-  'initializeWFMini','loadLineSdk','location','banner','refreshLineStatus',
-  bindingFragment+';return connectWorkforceLine;');
+  'initializeWFMini','loadLineSdk','location','banner','refreshLineStatus','wfEmployeeMode',
+  'let wfMiniMenuContext="";async function wfSyncMiniMenu(){}'+bindingFragment+';return connectWorkforceLine;');
  const connect=make(app,true,'review',lineEndpoint,async()=>liff,async()=>liff,
   {href:'https://hub-google.github.io/LINE/workforce-mini/?line_env=review'},
-  message=>banners.push(message),async()=>{calls.push({action:'refresh_status'});});
+  message=>banners.push(message),async()=>{calls.push({action:'refresh_status'});},employeeMode);
  return {connect,calls,login,banners};
 }
 
@@ -84,8 +84,9 @@ test('No Supabase login means LINE binding is never attempted',async()=>{
  assert.equal(calls.length,0);
 });
 
-test('If LINE session is missing, redirect to LINE login instead of binding identity',async()=>{
- const {connect,calls,login}=makeConnect({lineLoggedIn:false});
+test('Missing MINI session fails closed; ordinary employee portal may redirect to LINE login',async()=>{
+ const mini=makeConnect({lineLoggedIn:false});await assert.rejects(mini.connect(),/請從 LINE 開啟/);assert.equal(mini.login.length,0);assert.equal(mini.calls.filter(x=>x.action==='bind').length,0);
+ const {connect,calls,login}=makeConnect({lineLoggedIn:false,employeeMode:true});
  await connect();
  assert.equal(calls.filter(x=>x.action==='bind').length,0);
  assert.equal(login.length,1);

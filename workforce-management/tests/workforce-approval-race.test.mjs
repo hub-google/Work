@@ -10,7 +10,7 @@ function fixture({type='correction',reply='approved',failure,foreign=false,demoM
  const requests=[],notes=[],dialogs=[],refreshes=[];
  let closed=0;
  const ctx=vm.createContext({
-  app,wfWorkspaceGeneration:0,wfAuthGeneration:0,manager:()=>true,
+  app,wfWorkspaceGeneration:0,wfAuthGeneration:0,manager:()=>true,wfCanReview:(id)=>id==='employee',
   confirm:()=>true,esc:String,personLabel:String,kind:String,modalForm:(name,fields,submit)=>({name,fields,submit}),
   openModal:(title,contents)=>dialogs.push({title,contents}),
   closeModal:()=>{closed++;},
