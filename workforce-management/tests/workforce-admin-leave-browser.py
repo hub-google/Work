@@ -22,6 +22,8 @@ class AdminLeaveFixture(fixture.Fixture):
         super().__init__()
         self.lookups = []
         self.simulated_grants = []
+        self.grant_attempts = {}
+        self.delayed_grants = []
 
     def _route(self, route):
         url = urlparse(route.request.url)
@@ -33,6 +35,22 @@ class AdminLeaveFixture(fixture.Fixture):
             return route.fulfill(
                 body=asset.read_bytes(), content_type=mimetypes.guess_type(str(asset))[0]
             )
+        if (url.hostname == "unapiwajmgqqtdkixaab.supabase.co" and url.path == "/rest/v1/wm_leave_entitlements"
+                and route.request.method == "GET" and "limit=2" in url.query):
+            from urllib.parse import parse_qs
+            args = parse_qs(url.query)
+            target = {key: args[key][0][3:] for key in ("tenant_id", "member_id", "leave_kind", "year")}
+            assert target["tenant_id"] == fixture.T
+            year = int(target["year"])
+            count = self.grant_attempts.get(year, 0) + 1
+            self.grant_attempts[year] = count
+            if year == 2103:
+                self.delayed_grants.append((route, {**target, "year": year, "hours": 99}))
+                return
+            if year == 2101 and count == 1:
+                return route.fulfill(headers=self.headers, status=503, json={"message": "fixture unavailable"})
+            rows = [] if year == 2102 else [{**target, "year": year, "hours": 0}]
+            return route.fulfill(headers=self.headers, json=rows)
         if (url.hostname == "unapiwajmgqqtdkixaab.supabase.co"
                 and url.path == "/rest/v1/rpc/wm_grant_leave_hours" and route.request.method == "POST"):
             args = json.loads(route.request.post_data or "{}")
@@ -87,6 +105,7 @@ def check(browser, role, width):
             page.locator('[data-extra="newLeaveGrant"]').click()
             grant = page.locator('#overlay form[data-form="leave_grant"]')
             hours, member, year = (grant.locator(s) for s in ('#hours', '[name="member_id"]', '#year'))
+            grant.get_by_text("目前核定總時數：0 小時（不是剩餘時數）。", exact=True).wait_for()
             assert hours.input_value() == "" and not grant.evaluate("el=>el.checkValidity()")
             for amount in ("0", "8.25", "4000"):
                 hours.fill(amount)
@@ -105,6 +124,27 @@ def check(browser, role, width):
             hours.fill("64")
             member.select_option(original)
             assert hours.input_value() == ""
+            for target_year, outcome in (
+                ("2101", "無法確認原額度，暫停儲存；請重試。"),
+                ("2102", "此員工在所選假別及年度尚未核定額度。"),
+            ):
+                year.fill(target_year)
+                year.dispatch_event("change")
+                grant.get_by_text(outcome, exact=True).wait_for()
+                if target_year == "2101":
+                    assert grant.get_by_role("button", name="儲存員工額度").is_disabled()
+                    grant.get_by_role("button", name="重試查詢原額度").click()
+                    grant.get_by_text("目前核定總時數：0 小時（不是剩餘時數）。", exact=True).wait_for()
+            year.fill("2103")
+            with page.expect_request(lambda req: "year=eq.2103" in req.url):
+                year.dispatch_event("change")
+            year.fill("2102")
+            year.dispatch_event("change")
+            grant.get_by_text("此員工在所選假別及年度尚未核定額度。", exact=True).wait_for()
+            for route, receipt in f.delayed_grants:
+                with page.expect_response(lambda res: "year=eq.2103" in res.url):
+                    route.fulfill(headers=f.headers, json=[receipt])
+            assert "99 小時" not in grant.inner_text(), "A late annual lookup must not replace the current target"
             assert not f.simulated_grants
             hours.fill("7.25")
             expected = {"p_tenant": fixture.T, "p_member": original, "p_year": int(year.input_value()),

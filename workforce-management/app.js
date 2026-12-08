@@ -2804,24 +2804,55 @@ function showLeaveGrantForm(){
   {name:'leave_kind',label:'假別',html:selectField('leave_kind',select)},
   {name:'year',label:'所屬年度／週年期起始年度',html:input('year','number',today().slice(0,4),'min="2000" max="2150"')},
   {name:'hours',label:'本次核定總時數',html:input('hours','number','','min="0" max="4000" step="0.01" aria-describedby="wfGrantHint"')+
+   '<p class="muted" id="wfGrantCurrent" role="status"'+(app.mode==='demo'?' hidden':'')+'></p>'+
+   '<button type="button" class="btn small" id="wfGrantRetry" hidden>重試查詢原額度</button>'+
    '<p class="muted" id="wfGrantHint" role="status">輸入新的總時數；儲存會取代這位員工該假別、該年度的核定額度，不是追加。</p>'}
  ],'儲存員工額度');
  const form=$('hours').form,fields=form.elements,hours=fields.namedItem('hours'),hint=$('wfGrantHint');
- const scope=wfWorkspaceScope(),actor=role(),snapshot=app.data;
+ const scope=wfWorkspaceScope(),actor=role(),snapshot=app.data,demo=app.mode==='demo';
+ const current=$('wfGrantCurrent'),retry=$('wfGrantRetry'),submit=form.querySelector('[type="submit"]');
+ const live=()=>form.isConnected&&scope===wfWorkspaceScope()&&actor===role()&&app.data===snapshot;
  const key=()=>JSON.stringify(['member_id','leave_kind','year'].map(k=>fields.namedItem(k).value));
- let target=key(),entered=null;
+ let target=key(),entered=null,receipt=null;
+ async function readGrant(){
+  if(demo||!live())return;
+  const [member,kind,year]=JSON.parse(key());
+  receipt=null;submit.disabled=true;retry.hidden=true;
+  if(!member||!kind||!/^\d{4}$/.test(year)||Number(year)<2000||Number(year)>2150){
+   current.textContent='請選擇員工、假別及有效年度。';return;
+  }
+  const request={key:key(),ready:false};receipt=request;current.textContent='正在查詢目前的核定總時數…';
+  try{
+   const tenant=app.tenantId;
+   const filters=new URLSearchParams({select:'tenant_id,member_id,leave_kind,year,hours',tenant_id:'eq.'+tenant,
+    member_id:'eq.'+member,leave_kind:'eq.'+kind,year:'eq.'+year,limit:'2'});
+   const rows=await query('wm_leave_entitlements',filters.toString());
+   if(!live()||receipt!==request||request.key!==key())return;
+   if(!Array.isArray(rows)||rows.length>1||rows.some(r=>r.tenant_id!==tenant||r.member_id!==member||
+     r.leave_kind!==kind||r.year!==Number(year)||!Number.isFinite(r.hours)||r.hours<0||r.hours>4000))
+    throw Error('無法確認核定額度');
+   current.textContent=rows.length?'目前核定總時數：'+rows[0].hours+' 小時（不是剩餘時數）。':'此員工在所選假別及年度尚未核定額度。';
+   request.ready=true;submit.disabled=false;
+  }catch{
+   if(live()&&receipt===request&&request.key===key()){
+    current.textContent='無法確認原額度，暫停儲存；請重試。';retry.hidden=false;
+   }
+  }
+ }
  const syncTarget=()=>{
   if(key()!==target){
    target=key();entered=null;hours.value='';
+   if(!demo){receipt=null;submit.disabled=true;retry.hidden=true;current.textContent='請確認新對象，重新查詢原額度。';}
    hint.textContent='核定對象已變更，請重新輸入總時數。儲存會取代原額度，不是追加。';
   }
  };
  for(const field of ['member_id','leave_kind','year']){
   fields.namedItem(field).addEventListener('input',syncTarget);
-  fields.namedItem(field).addEventListener('change',syncTarget);
+  fields.namedItem(field).addEventListener('change',()=>{syncTarget();void readGrant();});
  }
  hours.addEventListener('input',()=>{syncTarget();entered={target:key(),value:hours.value};});
- wfLeaveGrantEditors.set(form,data=>scope===wfWorkspaceScope()&&actor===role()&&app.data===snapshot&&
+ retry.addEventListener('click',readGrant);void readGrant();
+ wfLeaveGrantEditors.set(form,data=>live()&&(demo||(receipt?.ready&&receipt.key===key()))&&
   entered?.target===key()&&entered.value===data.hours&&data.hours!==''&&form.checkValidity()&&
   ['member_id','leave_kind','year'].every(k=>fields.namedItem(k).value===data[k]));
 }

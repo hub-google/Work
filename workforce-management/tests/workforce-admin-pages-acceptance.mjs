@@ -162,6 +162,15 @@ async function readonlyRoute(context,company,forward){
     blocked.push(m+' '+path+' (not needed for enterprise policy)');
     return route.abort();
    }
+   if(path==='/rest/v1/wm_leave_entitlements'&&m==='GET'&&u.searchParams.get('limit')==='2'){
+    const tenant=await verifiedTenant(),q=u.searchParams;
+    assert.equal(q.get('tenant_id'),'eq.'+tenant);
+    assert.match(q.get('member_id')||'',/^eq\.[a-f0-9-]{36}$/i);
+    assert.match(q.get('leave_kind')||'',/^eq\.[a-z_]+$/);
+    assert.match(q.get('year')||'',/^eq\.\d{4}$/);
+    const row={tenant_id:tenant,member_id:q.get('member_id').slice(3),leave_kind:q.get('leave_kind').slice(3),year:+q.get('year').slice(3),hours:0};
+    return route.fulfill({headers:{'access-control-allow-origin':pages},json:[row]});
+   }
    if(path.startsWith('/rest/v1/wm_')&&['GET','HEAD'].includes(m)){
     const scope=u.searchParams.get('tenant_id'),tenant=await verifiedTenant();
     assert.equal(scope,'eq.'+tenant,'Read must stay in the expected QA enterprise');
@@ -435,6 +444,9 @@ export async function runAdminFeatureAcceptance({browser,account,company,foreign
    assert.equal(await hours.inputValue(),'');
    assert.equal(await form.evaluate(el=>el.checkValidity()),false);
    assert.match(await form.locator('#wfGrantHint').innerText(),/對象已變更/);
+   await year.dispatchEvent('change');
+   await form.getByText('目前核定總時數：0 小時（不是剩餘時數）。',{exact:true}).waitFor();
+   await shot('33-admin-leave-grant-existing-total',{target:form,mask:[form.locator('[name="member_id"]')]});
    await shot('31-admin-leave-grant-target-change',{target:form,mask:[form.locator('[name="member_id"]')]});
    await form.getByRole('button',{name:'取消'}).click();
    assert.deepEqual(guard.blocked,[],'Editing a draft must never write the grant');
