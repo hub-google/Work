@@ -268,12 +268,17 @@ async function demo(action='snapshot',data={}){
  case 'auto_draft':for(const x of data.assignments)add('shifts',{...x,status:'draft',updated_at:now});result={draft_count:data.assignments.length,published:false};break;
  case 'copy_week':{const start=Date.parse(data.week_start);for(const x of [...d.shifts].filter(x=>Date.parse(x.starts_at)>=start&&Date.parse(x.starts_at)<start+7*86400000&&x.status==='published')){const starts_at=new Date(Date.parse(x.starts_at)+7*86400000).toISOString(),ends_at=new Date(Date.parse(x.ends_at)+7*86400000).toISOString();if(!d.shifts.some(y=>y.member_id===x.member_id&&y.status!=='cancelled'&&Date.parse(y.starts_at)<Date.parse(ends_at)&&Date.parse(y.ends_at)>Date.parse(starts_at)))add('shifts',{member_id:x.member_id,branch_id:x.branch_id,starts_at,ends_at,status:'draft',notes:x.notes||'',updated_at:now});}break;}
  case 'availability':add('availability',{...data,available:data.available===true||data.available==='true',status:'approved'});break;
+ case 'org_levels':{
+  if(wfIsEmployeeTrial())throw Error('只有企業管理者可以設定組織層級');
+  const levels=wfValidateOrgLevels(data.levels,data.target,d.departments||[]);
+  d.attendanceRules={...d.attendanceRules,org_level_names:levels,org_schedule_level:data.target,org_schedule_scope:Math.min(0,data.target)};break;
+ }
  case 'org_schedule_scope':if(wfIsEmployeeTrial())throw Error('只有企業管理者可以設定班表範圍');d.attendanceRules={...d.attendanceRules,org_schedule_scope:data.scope};break;
  case 'org_department_parent':{
   if(wfIsEmployeeTrial())throw Error('只有企業管理者可以設定組織');
   const unit=find('departments',data.department);let parent=data.parent;const seen=new Set([unit.id]);
   while(parent){if(seen.has(parent))throw Error('不可形成循環組織');seen.add(parent);parent=find('departments',parent).parent_department_id;}
-  unit.parent_department_id=data.parent||null;const local=wfTrialSetup.orgDepartments.find(x=>x.id===unit.id);if(local)local.parent_department_id=unit.parent_department_id;break;
+  unit.parent_department_id=data.parent||null;if(Array.isArray(d.attendanceRules?.org_level_names)&&wfOrgMaxDepth(d.departments)>d.attendanceRules.org_level_names.length)throw Error('請先在組織層級設定增加所需層級');const local=wfTrialSetup.orgDepartments.find(x=>x.id===unit.id);if(local)local.parent_department_id=unit.parent_department_id;break;
  }
  case 'break_punch_rule':if(wfIsEmployeeTrial())throw Error('只有企業管理者可以設定休息打卡');d.attendanceRules={...d.attendanceRules,break_punch_enabled:data.enabled===true};break;
  case 'clock':if(['BREAK_START','BREAK_END'].includes(data.kind)&&d.attendanceRules?.break_punch_enabled!==true)throw Error('企業尚未啟用休息打卡');add('punches',{member_id:data.member_id,kind:data.kind,punched_at:now,source:'admin_demo'});break;
@@ -369,6 +374,7 @@ async function action(name,data){
    const tenant_id=app.tenantId;
    if(name==='employee')result=await call('/rest/v1/wm_members','POST',{tenant_id,branch_id:data.branch_id,display_name:data.name,employee_code:data.code,role:data.role||'employee',employment_type:data.employment_type||'full_time'},app.token);
    else if(name==='branch')result=await call('/rest/v1/wm_branches','POST',{tenant_id,name:data.name},app.token);
+   else if(name==='org_levels')result=await call('/rest/v1/rpc/wm_save_org_levels','POST',{p_tenant:tenant_id,p_levels:data.levels,p_target:data.target},app.token);
    else if(name==='org_schedule_scope')result=await call('/rest/v1/rpc/wm_set_org_schedule_scope','POST',{p_tenant:tenant_id,p_scope:data.scope},app.token);
    else if(name==='org_department_parent')result=await call('/rest/v1/rpc/wm_set_department_parent','POST',{p_tenant:tenant_id,p_department:data.department,p_parent:data.parent||null},app.token);
    else if(name==='break_punch_rule')result=await call('/rest/v1/rpc/wm_set_break_punch_enabled','POST',{p_tenant:tenant_id,p_enabled:data.enabled===true},app.token);
@@ -2132,7 +2138,7 @@ function showEmployeeSettings(id){
  if(!m)return;
  showExtraForm('員工設定：'+m.display_name,'assign_department',[
   {name:'member_id',label:'員工',html:'<input id="member_id" name="member_id" type="hidden" value="'+esc(m.id)+'"><span>'+esc(m.display_name)+'</span>'},
-  {name:'department_id',label:'所屬部門',html:wfMemberDepartmentField(m,'department_id')}
+  {name:'department_id',label:'所屬組織單位',html:wfMemberDepartmentField(m,'department_id')}
  ],'儲存部門');
  wfBindMemberOrganizationChoices($('department_id').form,'department_id');
 }
@@ -5373,17 +5379,51 @@ function wfTree(){
  }
  return tree;
 }
-function wfOrgScopeLabel(n){return n===-2?'僅本人（不開放同事班表）':n===-1?'全企業':n===0?'所屬單位（例如科）':n===1?'上級單位（例如部）':n===2?'上兩層單位（例如處）':'上 '+n+' 層單位';}
 function wfOrgScheduleScope(){const n=app.data?.attendanceRules?.org_schedule_scope;return Number.isInteger(n)&&n>=-2&&n<=10?n:0;}
-function wfOrgUnitOptions(units){return units.map(d=>'<option value="'+esc(d.id)+'">'+esc(d.name+' · '+(branch(d.branch_id)?.name||''))+'</option>').join('');}
+function wfOrgChain(id,units){
+ const lookup=new Map(units.map(d=>[d.id,d])),chain=[],seen=new Set();
+ while(id&&lookup.has(id)&&!seen.has(id)){seen.add(id);const d=lookup.get(id);chain.unshift(d);id=d.parent_department_id;}
+ return chain;
+}
+function wfOrgMaxDepth(units){return units.reduce((max,d)=>Math.max(max,wfOrgChain(d.id,units).length),0);}
+function wfOrgLevelNames(units=app.data?.departments||[]){
+ const saved=app.data?.attendanceRules?.org_level_names;
+ return Array.isArray(saved)?[...saved]:Array.from({length:Math.max(1,wfOrgMaxDepth(units))},(_,i)=>'第 '+(i+1)+' 層');
+}
+function wfOrgNamedTarget(){const n=app.data?.attendanceRules?.org_schedule_level;return Number.isInteger(n)?n:null;}
+function wfValidateOrgLevels(levels,target,units){
+ if(!Array.isArray(levels))throw Error('組織層級格式無效');
+ const names=levels.map(n=>String(n??'').trim());
+ if(names.some(n=>!n||[...n].length>60))throw Error('每個層級名稱須為 1 至 60 字');
+ if(new Set(names.map(n=>n.toLowerCase())).size!==names.length)throw Error('層級名稱不可重複');
+ if(names.length<wfOrgMaxDepth(units))throw Error('仍有組織單位使用這些層級，請先調整其上級單位');
+ if(!Number.isInteger(target)||target< -2||target>names.length)throw Error('請選擇有效班表範圍');
+ return names;
+}
+function wfOrgScopeOptions(names,target){
+ const opts=[[-2,'僅本人'],[0,'所屬組織單位'],...names.map((n,i)=>[i+1,n.trim()||'第 '+(i+1)+' 層']),[-1,'全企業']];
+ return opts.map(([n,label])=>'<option value="'+n+'" '+(n===target?'selected':'')+'>'+esc(label)+'</option>').join('');
+}
+function wfOrgLevelRows(names){
+ return names.map((name,i)=>'<div class="toolbar" style="align-items:end;gap:8px"><div class="field" style="flex:1;min-width:140px"><label for="wfOrgLevel'+i+'">第 '+(i+1)+' 層'+(i===0?'（最上層）':'')+'</label><input id="wfOrgLevel'+i+'" data-wf-org-level-name type="text" maxlength="60" value="'+esc(name)+'" placeholder="輸入層級名稱"></div><button type="button" class="btn small" aria-label="上移第 '+(i+1)+' 層" data-wf-org-level-move="'+i+'" data-step="-1" '+(i===0?'disabled':'')+'>上移</button><button type="button" class="btn small" aria-label="下移第 '+(i+1)+' 層" data-wf-org-level-move="'+i+'" data-step="1" '+(i===names.length-1?'disabled':'')+'>下移</button><button type="button" class="btn small danger" aria-label="移除第 '+(i+1)+' 層" data-wf-org-level-remove="'+i+'">移除</button></div>').join('');
+}
+function wfOrgDraftLevels(){return [...document.querySelectorAll('#wfOrgLevelEditor [data-wf-org-level-name]')].map(x=>x.value);}
+function wfOrgRefreshLevelDraft(names,target){
+ const editor=$('wfOrgLevelEditor'),select=$('wfOrgScheduleScope');if(!editor||!select)return;
+ editor.innerHTML=wfOrgLevelRows(names);select.innerHTML=wfOrgScopeOptions(names,target);
+}
+function wfOrgUnitOptions(units){
+ const all=app.data?.departments||[],names=wfOrgLevelNames(all);
+ return units.map(d=>'<option value="'+esc(d.id)+'">'+esc((names[wfOrgChain(d.id,all).length-1]||'')+' · '+d.name+' · '+(branch(d.branch_id)?.name||''))+'</option>').join('');
+}
 function wfOrgScheduleSettings(){
  if(!wfOrgCanEdit()||wfIsEmployeeTrial())return '';
- const units=app.data?.departments||[],scope=wfOrgScheduleScope(),opts=[-2,0,1,2,3,4,5,6,7,8,9,10,-1].map(n=>'<option value="'+n+'" '+(n===scope?'selected':'')+'>'+esc(wfOrgScopeLabel(n))+'</option>').join('');
- return panel('組織班表可見範圍','<div class="toolbar"><div class="field"><label for="wfOrgScheduleScope">員工可查看的組織範圍</label><select id="wfOrgScheduleScope">'+opts+'</select></div><button type="button" class="btn primary" data-wf-org-scope-save>儲存範圍</button></div><p class="muted">依員工所屬單位向上查找，包含該單位下所有子單位。只提供已發布班次，不擴大人事或審核權限。未設定所屬單位者僅能看本人（全企業模式除外）。</p>')+
- panel('組織單位階層','<p class="muted">先新增科、部、處等組織單位，再指定其上級單位。</p>'+table(['組織單位','上級單位'],units.map(d=>tr([esc(d.name),esc(units.find(p=>p.id===d.parent_department_id)?.name||'無（最上層）')])))+(units.length?'<div class="toolbar"><div class="field"><label for="wfOrgChildUnit">組織單位</label><select id="wfOrgChildUnit"><option value="">請選擇單位</option>'+wfOrgUnitOptions(units)+'</select></div><div class="field"><label for="wfOrgParentUnit">上級單位</label><select id="wfOrgParentUnit" disabled><option value="">無（最上層）</option></select></div><button type="button" class="btn primary" data-wf-org-parent-save disabled>儲存階層</button></div>':''));
+ const units=app.data?.departments||[],names=wfOrgLevelNames(units),legacy=wfOrgScheduleScope(),target=wfOrgNamedTarget()??(legacy<=0?legacy:0),opts=wfOrgScopeOptions(names,target);
+ return panel('自訂組織層級','<p class="muted">由上往下排列，自訂名稱與層數。組織單位仍依實際上下級關係歸屬。</p><div id="wfOrgLevelEditor">'+wfOrgLevelRows(names)+'</div><div class="flex"><button type="button" class="btn" data-wf-org-level-add>＋ 新增層級</button></div><div class="field" style="margin-top:16px"><label for="wfOrgScheduleScope">組織班表可見範圍</label><select id="wfOrgScheduleScope">'+opts+'</select></div>'+(wfOrgNamedTarget()===null&&legacy>0?'<p class="muted">原相對範圍仍有效，首次儲存時請選擇新的可見層級。</p>':'')+'<div class="flex" style="margin-top:12px"><button type="button" class="btn primary" data-wf-org-scope-save>儲存設定</button></div>')+
+ panel('組織單位階層',table(['組織單位','層級','上級單位'],units.map(d=>tr([esc(d.name),esc(names[wfOrgChain(d.id,units).length-1]||'—'),esc(units.find(p=>p.id===d.parent_department_id)?.name||'無（最上層）')])))+(units.length?'<div class="toolbar"><div class="field"><label for="wfOrgChildUnit">組織單位</label><select id="wfOrgChildUnit"><option value="">請選擇單位</option>'+wfOrgUnitOptions(units)+'</select></div><div class="field"><label for="wfOrgParentUnit">上級單位</label><select id="wfOrgParentUnit" disabled><option value="">無（最上層）</option></select></div><button type="button" class="btn primary" data-wf-org-parent-save disabled>儲存階層</button></div>':''));
 }
 function wfOrgView(){
- heading(wfOrgCanEdit()?'<button type="button" class="btn" data-org="department">新增部門</button> <button type="button" class="btn primary" data-org="invite">＋ '+(app.mode==='demo'?'模擬邀請員工':'邀請員工')+'</button>':'');
+ heading(wfOrgCanEdit()?'<button type="button" class="btn" data-org="department">新增組織單位</button> <button type="button" class="btn primary" data-org="invite">＋ '+(app.mode==='demo'?'模擬邀請員工':'邀請員工')+'</button>':'');
  const members=app.data?.members||[],active=members.filter(m=>m.status==='active');
  const title=app.data?.tenant?.name||'我的企業';
  const orgSummary='<div class="org-hero"><div><div class="org-kicker">ORGANIZATION WORKSPACE</div>'+
@@ -5411,7 +5451,7 @@ function wfOrgView(){
  '<section class="org-surface">'+legend+'</section></div>'+
  '<section class="org-surface"><div class="org-section-head"><div><h2>員工名冊與管理鏈</h2><p>各企業資料完全獨立，只有授權者能調整角色與上級。</p></div>'+
  (wfOrgCanEdit()?'<button class="btn primary" data-org="invite">'+(app.mode==='demo'?'模擬邀請員工':'邀請新員工')+'</button>':'')+'</div>'+
- table(['員工','職稱／角色','所屬部門','直屬主管','狀態','管理'],rows)+'</section>'+wfOrgScheduleSettings()+(app.mode==='demo'?panel('部門清單',table(['部門名稱','分店'],(app.data.departments||[]).map(d=>tr([esc(d.name),esc(branch(d.branch_id)?.name||'—')]))))+panel('試用邀請紀錄',table(['姓名','Email','狀態'],(app.data.trialInvites||[]).map(i=>tr([esc(i.name),esc(i.email),'已建立示範邀請'])))):'');
+ table(['員工','職稱／角色','所屬組織單位','直屬主管','狀態','管理'],rows)+'</section>'+wfOrgScheduleSettings()+(app.mode==='demo'?panel('部門清單',table(['部門名稱','分店'],(app.data.departments||[]).map(d=>tr([esc(d.name),esc(branch(d.branch_id)?.name||'—')]))))+panel('試用邀請紀錄',table(['姓名','Email','狀態'],(app.data.trialInvites||[]).map(i=>tr([esc(i.name),esc(i.email),'已建立示範邀請'])))):'');
 }
 function wfInviteModal(){
  if(!wfOrgCanEdit())throw Error('只有企業管理者可以邀請員工');
@@ -5422,7 +5462,7 @@ function wfInviteModal(){
  {name:'p_job_title',label:'職稱',html:'<input name="p_job_title" id="p_job_title" maxlength="80" placeholder="例如：門市專員">'},
  {name:'p_reports_to',label:'直屬主管',html:'<select name="p_reports_to" id="p_reports_to">'+wfManagerOptions()+'</select>'},
  {name:'p_branch',label:'分店',html:selectField('p_branch',options(app.data.branches||[],x=>x.name))},
- {name:'p_department',label:'部門',html:'<select name="p_department" id="p_department">'+wfDeptOptions()+'</select>'}
+ {name:'p_department',label:'所屬組織單位',html:'<select name="p_department" id="p_department">'+wfDeptOptions()+'</select>'}
  ],app.mode==='demo'?'模擬建立邀請':'產生專屬邀請連結')+'<p class="org-form-tip">'+(app.mode==='demo'?'請使用虛構資料。本次僅模擬邀請結果，不會寄信或建立登入憑證。':'邀請連結僅能由指定 Email 完成驗證與綁定，7 天後失效，且只能使用一次。平台不會自動替員工設定密碼。')+'</p>');
 }
 function wfEditModal(id){
@@ -5440,17 +5480,17 @@ function wfEditModal(id){
  {name:'p_reports_to',label:'直屬主管',html:'<select id="p_reports_to" name="p_reports_to"'+
   (requiresChoice?' aria-describedby="wfOrgSupervisorHint"':'')+'>'+prompt+wfManagerOptions(supervisor,m.id)+'</select>'+
   (requiresChoice?'<p id="wfOrgSupervisorHint" class="muted">請選擇有效主管，或明確選「不指定上級主管」。系統不會自動清除原有直屬關係。</p>':'')},
- {name:'p_department',label:'所屬部門',html:wfMemberDepartmentField(m,'p_department')}
+ {name:'p_department',label:'所屬組織單位',html:wfMemberDepartmentField(m,'p_department')}
  ],'儲存組織設定')+
  '<p class="org-form-tip">主管權限會隨上下級設定即時生效。不能設定跨企業上級，也不能形成循環管理鏈。</p>');
  wfBindMemberOrganizationChoices($('p_department').form,'p_department');
 }
 function wfDepartmentModal(){
  if(!wfOrgCanEdit())throw Error('只有企業管理者可以新增部門');
- openModal('新增部門',modalForm('wf_org_department',[
- {name:'name',label:'部門名稱',wide:true,html:input('name','text','','maxlength="60"')},
+ openModal('新增組織單位',modalForm('wf_org_department',[
+ {name:'name',label:'組織單位名稱',wide:true,html:input('name','text','','maxlength="60"')},
  {name:'branch_id',label:'所屬分店',wide:true,html:branchFilter()}
- ],'建立部門'));
+ ],'建立組織單位'));
 }
 function wfInvitationResult(result){
  const link=wfEmployeeEntry({invite:result.token});
@@ -5492,6 +5532,7 @@ $('overlay').addEventListener('submit',async event=>{
    }
    if(form.dataset.form==='wf_org_department'){
     if(!branch(f.branch_id)||!f.name.trim())throw Error('請輸入部門名稱及分店');
+    if(Array.isArray(app.data.attendanceRules?.org_level_names)&&!app.data.attendanceRules.org_level_names.length)throw Error('請先在組織層級設定新增一個層級');
     wfTrialSetup.orgDepartments.push({id:crypto.randomUUID(),tenant_id:DEMO_ID,name:f.name.trim(),branch_id:f.branch_id});
    }else if(form.dataset.form==='wf_org_edit'){
     const member=person(f.p_member);
@@ -6648,9 +6689,10 @@ function wfEmployeeScheduleTabs(){
 }
 function wfEmployeeScheduleWeek(){const date=wfValidWeeklyDate(app.date)?app.date:today();return dayAdd(date,-((new Date(date+'T12:00:00Z').getUTCDay()+6)%7));}
 function wfTrialSharedSchedule(week,view){
- const me=wfTrialEmployee(),units=app.data.departments||[],scope=view==='mine'?-2:wfOrgScheduleScope(),allowed=new Set();
+ const me=wfTrialEmployee(),units=app.data.departments||[],target=view==='mine'?null:wfOrgNamedTarget(),scope=view==='mine'?-2:target??wfOrgScheduleScope(),allowed=new Set();
  let root=scope>=0?units.find(d=>d.id===me?.department_id):null;
- for(let i=0;i<scope&&root?.parent_department_id;i++){const parent=units.find(d=>d.id===root.parent_department_id);if(!parent)break;root=parent;}
+ if(target!==null&&target>0)root=wfOrgChain(me?.department_id,units)[target-1]||null;
+ else if(target===null)for(let i=0;i<scope&&root?.parent_department_id;i++){const parent=units.find(d=>d.id===root.parent_department_id);if(!parent)break;root=parent;}
  if(root){allowed.add(root.id);for(let changed=true;changed;){changed=false;for(const d of units)if(allowed.has(d.parent_department_id)&&!allowed.has(d.id)){allowed.add(d.id);changed=true;}}}
  const members=new Map((app.data.members||[]).filter(m=>m.status==='active'&&(m.id===me?.id||scope===-1||allowed.has(m.department_id))).map(m=>[m.id,m]));
  const from=Date.parse(week+'T00:00:00+08:00'),to=Date.parse(dayAdd(week,7)+'T00:00:00+08:00');
@@ -6691,6 +6733,11 @@ schedule=function(){
  }
  return wfBeforeEmployeeSchedule();
 };
+document.addEventListener('input',e=>{
+ if(e.target.matches('#wfOrgLevelEditor [data-wf-org-level-name]')&&app.tab==='org'){
+  const select=$('wfOrgScheduleScope');if(select)select.innerHTML=wfOrgScopeOptions(wfOrgDraftLevels(),Number(select.value));
+ }
+});
 document.addEventListener('change',e=>{
  if(e.target.id==='wfOrgChildUnit'){
   const units=app.data?.departments||[],unit=units.find(d=>d.id===e.target.value),parent=$('wfOrgParentUnit'),save=document.querySelector('[data-wf-org-parent-save]');
@@ -6709,11 +6756,25 @@ document.addEventListener('click',async e=>{
  const step=e.target.closest('[data-wf-shared-week]');
  if(step&&wfMiniMode&&app.tab==='schedule'){const n=Number(step.dataset.wfSharedWeek);app.date=n?dayAdd(wfEmployeeScheduleWeek(),n*7):today();wfSharedScheduleResult=null;render();return;}
  if(e.target.closest('[data-wf-shared-retry]')&&wfMiniMode&&app.tab==='schedule'){wfSharedScheduleResult=null;render();return;}
+ const levelAdd=e.target.closest('[data-wf-org-level-add]'),levelRemove=e.target.closest('[data-wf-org-level-remove]'),levelMove=e.target.closest('[data-wf-org-level-move]');
+ if((levelAdd||levelRemove||levelMove)&&app.tab==='org'&&wfOrgCanEdit()&&!wfIsEmployeeTrial()){
+  const names=wfOrgDraftLevels(),target=Number($('wfOrgScheduleScope')?.value);let next=target;
+  if(levelAdd)names.push('');
+  else if(levelRemove){
+   if(names.length<=wfOrgMaxDepth(app.data?.departments||[])){banner('仍有組織單位使用這些層級，請先調整其上級單位',true);return;}
+   const i=Number(levelRemove.dataset.wfOrgLevelRemove);names.splice(i,1);if(target>0&&target>=i+1)next=0;
+  }else{
+   const i=Number(levelMove.dataset.wfOrgLevelMove),j=i+Number(levelMove.dataset.step);
+   if(j<0||j>=names.length)return;
+   [names[i],names[j]]=[names[j],names[i]];if(target>0&&(target===i+1||target===j+1))next=0;
+  }
+  wfOrgRefreshLevelDraft(names,next);if(levelAdd)$('wfOrgLevel'+(names.length-1))?.focus();return;
+ }
  const saveScope=e.target.closest('[data-wf-org-scope-save]'),saveParent=e.target.closest('[data-wf-org-parent-save]');
  if((!saveScope&&!saveParent)||app.tab!=='org'||!wfOrgCanEdit()||wfIsEmployeeTrial())return;
  const btn=saveScope||saveParent;if(btn.disabled||app.busy)return;btn.disabled=true;
  try{
-  if(saveScope){const n=Number($('wfOrgScheduleScope')?.value);if(!Number.isInteger(n)||n< -2||n>10)throw Error('請選擇班表範圍');await action('org_schedule_scope',{scope:n});}
+  if(saveScope){const target=Number($('wfOrgScheduleScope')?.value),levels=wfValidateOrgLevels(wfOrgDraftLevels(),target,app.data?.departments||[]);await action('org_levels',{levels,target});}
   else{const department=$('wfOrgChildUnit')?.value,parent=$('wfOrgParentUnit')?.value;if(!department)throw Error('請選擇組織單位');await action('org_department_parent',{department,parent:parent||null});}
  }catch(err){banner(err.message,true);}finally{if(btn.isConnected)btn.disabled=false;}
 });
