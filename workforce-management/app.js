@@ -5481,18 +5481,18 @@ function wfCanReview(memberId,kind=null){
  return !!x&&own?.org_review_enabled!==false&&(!kind||!Array.isArray(own?.org_review_kinds)||own.org_review_kinds.includes(kind))&&wfIsReport(memberId);
 }
 function wfCard(member,depth=0){
- const subtitle=member.job_title||WF_ROLES[member.role]||'一般員工';
+ const title=String(member.job_title||'').trim();
  const department=(app.data.departments||[]).find(x=>x.id===member.department_id);
  const label=member.role==='owner'?'企業管理':
   member.role==='hr'?'人資':
   member.role==='manager'?'主管':'員工';
  const dot=member.role==='owner'?'owner':member.role==='hr'?'hr':member.role==='manager'?'manager':'employee';
  const editor=wfOrgCanEdit()&&member.role!=='owner'?
-  '<button class="org-edit" type="button" data-org="edit" data-id="'+esc(member.id)+'">設定層級</button>':'';
+  '<button class="org-edit" type="button" data-org="edit" data-id="'+esc(member.id)+'">設定職位／層級</button>':'';
  return '<div class="org-person '+dot+'" style="--level:'+depth+'">'+
   '<span class="org-avatar">'+esc(member.display_name.slice(0,1))+'</span>'+
-  '<div class="org-person-info"><strong>'+esc(member.display_name)+'</strong>'+
-  '<small>'+esc(subtitle)+(department?' · '+esc(department.name):'')+'</small></div>'+
+  '<div class="org-person-info"><strong style="overflow-wrap:anywhere">'+esc(member.display_name)+' <span style="font-weight:500;color:#526575">· '+esc(title||'未設定職位')+'</span></strong>'+
+  (department?'<small>'+esc(department.name)+'</small>':'')+'</div>'+
   '<span class="org-role '+dot+'">'+label+'</span>'+editor+'</div>';
 }
 function wfTree(){
@@ -5573,7 +5573,7 @@ function wfOrgChart(){
   const kids=units.filter(d=>d.parent_department_id===unit.id);
   const people=direct.map(m=>'<div>'+ (m.department_id!==unit.id?'<small class="muted">兼任</small>':'')+wfCard(m,0)+'</div>').join('')||'<p class="muted">尚未配置人員</p>';
   const actions=edit?'<div class="flex" style="flex-wrap:wrap;margin-top:8px"><button type="button" class="btn small" data-org="editUnit" data-id="'+esc(unit.id)+'">編輯單位</button><button type="button" class="btn small" data-org="department" data-parent="'+esc(unit.id)+'">＋ 下級單位</button><button type="button" class="btn small" data-org="invite" data-unit="'+esc(unit.id)+'">＋ 邀請員工</button><button type="button" class="btn small" data-org="assignUnit" data-id="'+esc(unit.id)+'">加入現有人員</button><button type="button" class="btn small" data-org="grantUnit" data-id="'+esc(unit.id)+'">指定主管</button></div>':'';
-  return '<div class="org-node" style="margin:10px 0"><div class="org-surface" style="padding:14px"><div class="row" style="display:flex;justify-content:space-between;gap:8px;align-items:start"><div><small class="muted">'+esc(levels[depth-1]||'第 '+depth+' 層')+'</small><h3 style="margin:4px 0">'+esc(unit.name)+'</h3></div><span class="chip">'+direct.length+' 人</span></div><p class="muted">'+(unit.cross_location?'跨據點組織':esc(branch(unit.branch_id)?.name||'—'))+'</p><div><strong>主管</strong> '+(leads.length?leads.map(m=>esc(m.display_name)+(m.org_review_enabled===false?'（不具簽核權）':'')).join('、'):'未指定單位主管')+'</div>'+actions+'<details open style="margin-top:10px"><summary>直屬人員（'+direct.length+'）</summary>'+people+'</details></div>'+(kids.length?'<div class="org-children" style="margin-left:18px;border-left:1px solid var(--line,#d5d5d5);padding-left:10px">'+kids.map(k=>node(k,depth+1)).join('')+'</div>':'')+'</div>';
+  return '<div class="org-node" style="margin:10px 0"><div class="org-surface" style="padding:14px"><div class="row" style="display:flex;justify-content:space-between;gap:8px;align-items:start"><div><small class="muted">'+esc(levels[depth-1]||'第 '+depth+' 層')+'</small><h3 style="margin:4px 0">'+esc(unit.name)+'</h3></div><span class="chip">'+direct.length+' 人</span></div><p class="muted">'+(unit.cross_location?'跨據點組織':esc(branch(unit.branch_id)?.name||'—'))+'</p><div><strong>主管</strong> '+(leads.length?leads.map(m=>esc(m.display_name)+(String(m.job_title||'').trim()?'（'+esc(m.job_title.trim())+'）':'')+(m.org_review_enabled===false?'（不具簽核權）':'')).join('、'):'未指定單位主管')+'</div>'+actions+'<details open style="margin-top:10px"><summary>直屬人員（'+direct.length+'）</summary>'+people+'</details></div>'+(kids.length?'<div class="org-children" style="margin-left:18px;border-left:1px solid var(--line,#d5d5d5);padding-left:10px">'+kids.map(k=>node(k,depth+1)).join('')+'</div>':'')+'</div>';
  };
  const html=roots.map(u=>'<div style="min-width:280px;flex:1;max-width:680px">'+node(u,1)+'</div>').join('')+units.filter(u=>!seen.has(u.id)).map(u=>'<div style="min-width:280px;flex:1">'+node(u,1)+'</div>').join('');
  const unassigned=members.filter(m=>m.status==='active'&&!ids.has(m.department_id)&&!(m.org_secondary_unit_ids||[]).some(id=>ids.has(id)));
@@ -5717,7 +5717,7 @@ function wfInviteModal(unitId=''){
  {name:'p_email',label:'員工登入 Email',wide:true,html:'<input name="p_email" id="p_email" type="email" required placeholder="staff@company.com" autocomplete="off">'},
  {name:'p_name',label:'姓名',html:input('p_name','text','','maxlength="60"')},
  {name:'p_role',label:'帳號角色',html:selectField('p_role',wfRoleOptions())},
- {name:'p_job_title',label:'職稱',html:'<input name="p_job_title" id="p_job_title" maxlength="80" placeholder="例如：門市專員">'},
+ {name:'p_job_title',label:'職位',html:'<input name="p_job_title" id="p_job_title" maxlength="80" placeholder="例如：門市專員">'},
  {name:'p_reports_to',label:'直屬主管',html:'<select name="p_reports_to" id="p_reports_to">'+wfManagerOptions()+'</select>'},
  {name:'p_branch',label:'工作據點',html:selectField('p_branch',options(app.data.branches||[],x=>x.name,(app.data.departments||[]).find(d=>d.id===unitId)?.branch_id))},
  {name:'p_department',label:'所屬組織單位',html:'<select name="p_department" id="p_department">'+wfDeptOptions(unitId)+'</select>'},wfOrgSecondaryFields(),...wfOrgManagerFields()
@@ -5732,16 +5732,16 @@ function wfEditModal(id){
  // A missing option must not turn an existing reporting relationship into null.
  const requiresChoice=!!supervisor&&!wfManagerChoices(m.id).some(parent=>parent.id===supervisor);
  const prompt=requiresChoice?'<option value="'+wfOrgChooseSupervisor+'" selected disabled>原直屬主管已不可用，請重新選擇</option>':'';
- openModal('設定人員層級 · '+m.display_name,modalForm('wf_org_edit',[
+ openModal('設定職位與組織層級 · '+m.display_name,modalForm('wf_org_edit',[
  {name:'p_member',label:'員工身分',wide:true,html:'<input name="p_member" value="'+esc(m.id)+'" type="hidden"><div class="org-edit-subject">'+esc(m.display_name)+'</div>'},
  {name:'p_role',label:'角色權限',html:selectField('p_role',wfRoleOptions(m.role))},
- {name:'p_job_title',label:'職稱',html:'<input id="p_job_title" name="p_job_title" maxlength="80" value="'+esc(m.job_title||'')+'">'},
+ {name:'p_job_title',label:'職位（自訂）',html:'<input id="p_job_title" name="p_job_title" maxlength="80" placeholder="例如：營運部長、資深專員" value="'+esc(m.job_title||'')+'">'},
  {name:'p_reports_to',label:'直屬主管',html:'<select id="p_reports_to" name="p_reports_to"'+
   (requiresChoice?' aria-describedby="wfOrgSupervisorHint"':'')+'>'+prompt+wfManagerOptions(supervisor,m.id)+'</select>'+
   (requiresChoice?'<p id="wfOrgSupervisorHint" class="muted">請選擇有效主管，或明確選「不指定上級主管」。系統不會自動清除原有直屬關係。</p>':'')},
  {name:'p_department',label:'所屬組織單位',html:wfMemberDepartmentField(m,'p_department')},wfOrgSecondaryFields(m),...wfOrgManagerFields(m),wfOrgEffectiveField()
  ],'儲存組織設定')+
- '<p class="org-form-tip">主管權限會隨上下級設定即時生效。不能設定跨企業上級，也不能形成循環管理鏈。</p>');
+ '<p class="org-form-tip">職位是企業自訂名稱，不會自動授予主管或簽核權限。主管權限依角色與組織授權設定；不能設定跨企業上級，也不能形成循環管理鏈。</p>');
  wfBindMemberOrganizationChoices($('p_department').form,'p_department');wfOrgBindManagerFields();
 }
 function wfDepartmentModal(parent='',id=''){
