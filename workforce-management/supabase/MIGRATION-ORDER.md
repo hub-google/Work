@@ -59,18 +59,17 @@
 52. [`20261208052009_workforce_retire_qr_attendance.sql`](./migrations/20261208052009_workforce_retire_qr_attendance.sql) — 停用 QR 打卡三個 RPC 的公開／員工權限，保留原有紀錄與定位打卡；須在第 51 份後執行。
 
 53. [`20261208052120_workforce_optional_break_punch.sql`](./migrations/20261208052120_workforce_optional_break_punch.sql) — 企業休息打卡選項，預設關閉，保留歷史紀錄。
-
 54. [`20261208052954_workforce_organization_schedule_scope.sql`](./migrations/20261208052954_workforce_organization_schedule_scope.sql) — 組織上下級及員工班表可見範圍。
-
 55. [`20261208054349_workforce_employee_anomaly_explanation.sql`](./migrations/20261208054349_workforce_employee_anomaly_explanation.sql) — 員工本人異常說明及時間，保留原始打卡；已套用共用資料庫。
-
-55. [`20261208054523_workforce_custom_org_levels.sql`](./migrations/20261208054523_workforce_custom_org_levels.sql) — 企業自訂組織層級名稱與數量；指定層級控制組織班表。
-
-56. [`20261208060817_workforce_org_chart_unit_managers.sql`](./migrations/20261208060817_workforce_org_chart_unit_managers.sql) — 平行組織體系、跨據點單位、多單位主管授權及簽核開關。
-
-57. [`20261208061340_workforce_org_chart_scope_audit.sql`](./migrations/20261208061340_workforce_org_chart_scope_audit.sql) — 主管授權異動稽核、避免換班跨越授權範圍。
-
-58. [`20261208062220_workforce_scoped_attendance_refresh.sql`](./migrations/20261208062220_workforce_scoped_attendance_refresh.sql) — 正式異常查閱時自動更新已結束班次、限制本人或授權組織，無新增排程。
+56. [`20261208054523_workforce_custom_org_levels.sql`](./migrations/20261208054523_workforce_custom_org_levels.sql) — 企業自訂組織層級名稱與數量；指定層級控制組織班表。
+57. [`20261208060817_workforce_org_chart_unit_managers.sql`](./migrations/20261208060817_workforce_org_chart_unit_managers.sql) — 平行組織體系、跨據點單位、多單位主管授權及簽核開關。
+58. [`20261208061340_workforce_org_chart_scope_audit.sql`](./migrations/20261208061340_workforce_org_chart_scope_audit.sql) — 主管授權異動稽核、避免換班跨越授權範圍。
+59. [`20261208062120_workforce_matrix_review_delegation.sql`](./migrations/20261208062120_workforce_matrix_review_delegation.sql) — 兼任組織、七類簽核權限、期間代理。
+60. [`20261208062220_workforce_scoped_attendance_refresh.sql`](./migrations/20261208062220_workforce_scoped_attendance_refresh.sql) — 正式異常查閱時自動更新已結束班次、限制本人或授權組織，無新增排程。
+61. [`20261208062303_workforce_org_history_effective_import.sql`](./migrations/20261208062303_workforce_org_history_effective_import.sql) — 歷史組織、批次匯入預覽、異動生效日。
+62. [`20261208063025_workforce_delegated_availability_scope.sql`](./migrations/20261208063025_workforce_delegated_availability_scope.sql) — 代理可排班審核、兼任據點保護。
+63. [`20261208063214_workforce_org_member_read_grants.sql`](./migrations/20261208063214_workforce_org_member_read_grants.sql) — 組織欄位讀取授權。
+64. [`20261208065606_workforce_org_schedule_write_permission.sql`](./migrations/20261208065606_workforce_org_schedule_write_permission.sql) — 排班修改權限與簽核權獨立。
 
 ## 已部署情況與重建注意事項
 
@@ -106,3 +105,5 @@
 - 第 57 份已套用：明確單位管理排除企業負責人及 HR，換班核准須有雙方授權，主管範圍與簽核開關變更列入稽核。此追加遷移仍需完整操作驗收。
 
 - [`20261208063214_workforce_org_member_read_grants.sql`](./migrations/20261208063214_workforce_org_member_read_grants.sql)：正式帳號會員查詢補齊四個組織欄位的 SELECT 權限，保留 RLS 及薪資欄位保護。
+
+- **2026-12-08 進階組織 QA：** 已套用兼任、分類簽核、代理、歷史、有效日期及匯入預覽相關遷移。隔離 QA 回滾測試確認兼任範圍、代理撤銷、跨企業匯出拒絕、預覽無寫入、異動計畫生效及歷史資料不變；排班權限遷移另驗證關閉排班權仍可簽核，新增／發布／刪除／改期均拒絕，反向權限亦通過。所有測試資料回滾。
