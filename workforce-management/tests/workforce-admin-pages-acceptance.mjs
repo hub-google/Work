@@ -371,6 +371,23 @@ export async function runAdminFeatureAcceptance({browser,account,company,foreign
    const panel=p.locator('#appContent .panel').filter({has:p.getByRole('heading',{name:'出勤明細',exact:true})});
    await shot('14-admin-attendance-refresh-revokes-export',{target:panel});
   });
+  await check('出勤明細：切回報表保留篩選，不沿用結果或重新查詢（唯讀）',async()=>{
+   await nav(p,'reports');
+   await p.locator('#detailMode').selectOption('leave');
+   await p.locator('#detailFrom').fill('2067-05-01');
+   await p.locator('#detailTo').fill('2067-05-07');
+   await p.locator('#detailLeaveKind').selectOption('annual');
+   await nav(p,'schedule');
+   await nav(p,'reports');
+   assert.equal(await p.locator('#detailMode').inputValue(),'leave');
+   assert.equal(await p.locator('#detailFrom').inputValue(),'2067-05-01');
+   assert.equal(await p.locator('#detailTo').inputValue(),'2067-05-07');
+   assert.equal(await p.locator('#detailLeaveKind').inputValue(),'annual');
+   assert.equal(await p.locator('[data-extra="exportAttendanceDetail"]').isDisabled(),true);
+   assert.equal(await p.locator('[data-extra="exportAttendanceXlsx"]').isDisabled(),true);
+   const panel=p.locator('#appContent .panel').filter({has:p.getByRole('heading',{name:'出勤明細',exact:true})});
+   await shot('34-admin-report-filter-navigation',{target:panel,mask:[panel.locator('#detailBranch'),panel.locator('#detailDepartment'),panel.locator('#detailMember'),panel.locator('#detailJobTitle')]});
+  });
   await check('企業異常規則：查看設定不讀取員工異常明細（唯讀）',async()=>{
    await nav(p,'anomalies');
    const header=p.getByRole('heading',{name:'企業異常判定設定',exact:true});

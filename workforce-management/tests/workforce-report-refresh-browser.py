@@ -59,6 +59,17 @@ def check(browser, role, width):
         query.click()
         rows.get_by_text("測試專案假", exact=True).wait_for()
         assert export.is_enabled()
+        from_value, to_value = [page.locator(selector).input_value() for selector in ("#detailFrom", "#detailTo")]
+        initial_reads = f.leave_reads
+        base.go(page, "schedule")
+        base.go(page, "reports")
+        assert mode.input_value() == "leave" and leave.input_value() == CUSTOM
+        assert [page.locator(selector).input_value() for selector in ("#detailFrom", "#detailTo")] == [from_value, to_value]
+        assert rows.get_by_text("測試專案假", exact=True).count() == 0 and export.is_disabled()
+        assert f.leave_reads == initial_reads
+        query.click()
+        rows.get_by_text("測試專案假", exact=True).wait_for()
+        assert export.is_enabled()
         f.show_custom = False
         page.locator("#refreshBtn").click()
         page.wait_for_function("document.querySelector('#connectionLabel')?.textContent.includes('資料已同步')")
