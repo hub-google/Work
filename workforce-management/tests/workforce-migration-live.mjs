@@ -13,6 +13,33 @@ async function snap(page,name){await page.screenshot({path:new URL(name+'.png',o
 try{
  const p=await browser.newPage({viewport:{width:1440,height:900}});
  await check('首頁與試用入口',async()=>{const r=await p.goto(base);assert.equal(r.status(),200);await p.locator('#wmPublic').waitFor({state:'visible'});await snap(p,'01-home');assert.equal(await p.locator('#appContent').count(),0);await p.locator('#wmPublic a[href="./admin/?view=trial"]').first().click();await p.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步',null,{timeout:45000});await p.locator('#pageTitle').waitFor({state:'visible'});await snap(p,'02-trial-schedule');});
+ await check('公開試用：全部企業選單與實際下載／設定操作',async()=>{
+  const trial=await browser.newContext({viewport:{width:1440,height:900},acceptDownloads:true,geolocation:{latitude:25.033,longitude:121.5654},permissions:['geolocation']});
+  const p=await trial.newPage();const errors=[];
+  p.on('pageerror',e=>errors.push(e.message));
+  try{
+   await p.goto(base+'admin/?view=trial');
+   await p.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步',null,{timeout:45000});
+   const tab=async id=>{await p.locator('#nav [data-tab="'+id+'"]').click();await p.locator('#appContent .panel, #appContent .org-surface').first().waitFor({state:'visible'});assert.equal(await p.getByText('請登入具備設定權限的企業帳號後使用此功能。',{exact:true}).count(),0);};
+   for(const id of ['overview','schedule','requests','employees','org','settings','anomalies','qr','line','periods','reports'])await tab(id);
+   const download=async(selector,ext)=>{const button=p.locator(selector);await button.waitFor({state:'visible'});const [file]=await Promise.all([p.waitForEvent('download'),button.click()]);assert.ok(file.suggestedFilename().endsWith(ext));assert.equal(await file.failure(),null);};
+   await download('[data-action="exportCsv"]','.csv');
+   await p.locator('[data-extra="runAttendanceDetail"]').click();
+   await download('[data-extra="exportAttendanceDetail"]','.csv');
+   await download('[data-extra="exportAttendanceXlsx"]','.xlsx');
+   await tab('settings');await p.locator('[data-action="gpsEdit"]').first().click();
+   await p.locator('#wfGpsLocate').click();await p.waitForFunction(()=>document.querySelector('#latitude')?.value==='25.033'&&document.querySelector('#longitude')?.value==='121.5654');
+   await p.locator('form[data-form="branch_gps"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});
+   await tab('qr');await p.locator('[data-qr-action="settings"]').click();await p.locator('#enabled').selectOption('true');await p.locator('form[data-form="qr_setting"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});
+   await tab('anomalies');await p.locator('[data-extra="anomalyRule"]').click();await p.locator('#grace_minutes').fill('7');await p.locator('form[data-form="attendance_rule"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});assert.ok((await p.locator('#appContent').innerText()).includes('7 分鐘'));
+   await tab('line');await p.locator('[data-trial-line="send"]').click();assert.ok((await p.locator('#appContent').innerText()).includes('本次模擬發送'));
+   await tab('schedule');await p.locator('[data-wf-availability="cutoff"]').click();await p.locator('[name="p_cutoff_hours"]').fill('12');await p.locator('form[data-form="wf_availability_cutoff"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});assert.ok((await p.locator('#appContent').innerText()).includes('12 小時'));
+   await tab('org');await p.locator('[data-org="department"]').first().click();await p.locator('form[data-form="wf_org_department"] [name="name"]').fill('示範部門');await p.locator('form[data-form="wf_org_department"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});
+   await p.locator('[data-org="invite"]').first().click();await p.locator('[name="p_email"]').fill('demo@example.com');await p.locator('[name="p_name"]').fill('示範員工');await p.locator('form[data-form="wf_org_invite"] [type="submit"]').click();await p.getByText('示範邀請已建立',{exact:true}).waitFor();
+   assert.deepEqual(errors,[]);
+   await snap(p,'trial-complete');
+  }finally{await trial.close();}
+ });
  await check('註冊入口',async()=>{await p.goto(base+'admin/?view=register');await p.locator('#registerTab').waitFor({state:'visible'});assert.equal(await p.locator('#registerTab').getAttribute('aria-pressed'),'true');await snap(p,'03-register');});
  await p.close();
  for(const [id,company] of [['owner',ORG_QA_COMPANY],['manager',ORG_QA_COMPANY],['staffA',ORG_QA_COMPANY],['external',ORG_QA_COMPANY_B]]){
