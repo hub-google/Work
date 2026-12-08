@@ -698,6 +698,7 @@ function employeeCalendarFixture({onGet,adjustCount,roleValue='employee',mode='r
    ()=>tenant+'|'+(generation),async(table,query)=>{
     const q=new URLSearchParams(query);traffic.push(['GET',table,q]);
     assert.equal(table,'wm_members');assert.equal(q.get('tenant_id'),'eq.'+tenant);
+    if(q.get('select')==='id,org_managed_unit_ids'){assert.equal(q.get('id'),'eq.'+own);return [{id:own,org_managed_unit_ids:null}];}
     assert.equal(q.get('user_id'),'eq.'+user);assert.equal(q.get('status'),'eq.active');
     return [{id:activeId?.()??own,tenant_id:tenant,user_id:user,role:roleValue,status:'active'}];
    },
