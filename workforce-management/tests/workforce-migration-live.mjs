@@ -57,7 +57,27 @@ try{
    await page.goto(base+'admin/?view=trial');await page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');
    await page.locator('#wfTrialSwitch').click();await page.waitForURL('**/employee/?view=trial');await page.getByText('立即打卡',{exact:true}).waitFor();
    assert.equal(await page.locator('#overlay').isVisible(),false);assert.equal(await page.locator('#nav [data-tab="employees"]').isVisible(),false);assert.equal(await page.locator('#nav [data-tab="qr"]').count(),0);
-   await page.getByText('立即打卡',{exact:true}).click();await page.locator('[data-action="clock"][data-kind="IN"]').click();await page.waitForFunction(()=>document.querySelector('#appContent')?.innerText.includes('上班未結束'));
+   await page.getByText('立即打卡',{exact:true}).click();
+   const punchButtons=()=>page.locator('[data-action="clock"][data-kind]');
+   await punchButtons().first().waitFor({state:'visible'});
+   assert.equal(await punchButtons().count(),2,'Rest punch buttons must be off by default');
+   const setBreakPunch=async enabled=>{
+    await page.locator('#wfTrialSwitch').click();await page.waitForURL('**/admin/?view=trial');
+    await page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');
+    await page.locator('#nav [data-tab="settings"]').click();
+    const checkbox=page.locator('#wfBreakPunchEnabled');
+    await checkbox.setChecked(enabled);await page.locator('[data-wf-save-break-punch]').click();
+    await page.waitForFunction(enabled=>JSON.parse(localStorage.getItem('wm_work_trial_v3')||'{}').attendanceRules?.break_punch_enabled===enabled,enabled);
+    await page.locator('#wfTrialSwitch').click();await page.waitForURL('**/employee/?view=trial');
+    await page.getByText('立即打卡',{exact:true}).click();
+    await punchButtons().first().waitFor({state:'visible'});
+    assert.equal(await punchButtons().count(),enabled?4:2);
+   };
+   await setBreakPunch(true);
+   await page.reload();await page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');
+   await page.locator('#nav [data-tab="punch"]').click();await punchButtons().first().waitFor({state:'visible'});assert.equal(await punchButtons().count(),4,'Rest punch setting must survive reload');
+   await setBreakPunch(false);
+   await page.locator('[data-action="clock"][data-kind="IN"]').click();await page.waitForFunction(()=>document.querySelector('#appContent')?.innerText.includes('上班未結束'));
    await page.locator('#nav [data-tab="requests"]').click();await page.locator('[data-action="newLeaveRequest"]').click();await page.locator('[name="reason"]').fill('員工試用驗收');await page.locator('form[data-form="request"] [type="submit"]').click();await page.locator('#overlay').waitFor({state:'hidden'});await page.getByText('員工試用驗收',{exact:true}).waitFor();
    await page.locator('#nav [data-tab="inbox"]').click();await page.getByText('本週班表已發布',{exact:true}).waitFor();await page.locator('[data-action="readNotice"]').first().click();await page.getByText('已讀',{exact:true}).waitFor();
    await page.reload();await page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');await page.locator('#nav [data-tab="requests"]').click();await page.getByText('員工試用驗收',{exact:true}).waitFor();
