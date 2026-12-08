@@ -5548,7 +5548,7 @@ function wfOrgTrialApplyDue(d){
  const pending=(d.orgPlans||[]).filter(p=>p.status==='pending'&&p.effective_on<=today()).sort((a,b)=>a.effective_on.localeCompare(b.effective_on)||a.created_at.localeCompare(b.created_at));
  if(!pending.length)return;
  for(const p of pending){try{const next=wfOrgTrialMerge(d,p.payload).data;d.departments=next.departments;d.members=next.members;d.attendanceRules=next.attendanceRules;p.status='applied';}catch(e){p.status='failed';p.error=e.message;}p.processed_at=new Date().toISOString();}
- wfOrgTrialCapture(d);wfTrialMemory=structuredClone(d);try{localStorage.setItem(wfTrialKey,JSON.stringify(d));}catch{}
+ wfTrialSetup.orgMembers.clear();wfTrialSetup.orgDepartments=[];wfOrgTrialCapture(d);wfTrialMemory=structuredClone(d);try{localStorage.setItem(wfTrialKey,JSON.stringify(d));}catch{}
 }
 function wfOrgPayload(units=[],members=[],levels=undefined){return {format:'work-org-v1',tenant_id:app.mode==='demo'?DEMO_ID:app.tenantId,units,members,...(levels?{levels}:{})};}
 async function wfOrgCommit(payload,effective=today()){
@@ -5577,7 +5577,7 @@ function wfOrgAdvancedPanel(){
 function wfOrgHistoryChart(snapshot){
  const units=snapshot.units||[],members=snapshot.members||[],seen=new Set(),lookup=new Map(units.map(u=>[u.id,u]));
  const draw=u=>{if(seen.has(u.id))return '';seen.add(u.id);const people=members.filter(m=>m.status==='active'&&(m.department_id===u.id||m.org_secondary_unit_ids?.includes(u.id)));const leads=members.filter(m=>m.status==='active'&&m.role==='manager'&&m.org_managed_unit_ids?.includes(u.id));return '<div class="org-node"><div class="org-surface" style="padding:12px"><strong>'+esc(u.name)+'</strong><p class="muted">主管：'+esc(leads.map(m=>m.display_name).join('、')||'—')+'</p>'+people.map(m=>'<div>'+esc(m.display_name)+(m.department_id!==u.id?'（兼任）':'')+'</div>').join('')+'</div><div class="org-children">'+units.filter(x=>x.parent_department_id===u.id).map(draw).join('')+'</div></div>';};
- return '<div class="org-tree">'+units.filter(u=>!lookup.has(u.parent_department_id)).map(draw).join('')+units.filter(u=>!seen.has(u.id)).map(draw).join('')+'</div>';
+ return '<div class="org-tree">'+units.filter(u=>!lookup.has(u.parent_department_id)).map(draw).join('')+units.filter(u=>!seen.has(u.id)).map(draw).join('')+((members.filter(m=>m.status==='active'&&!lookup.has(m.department_id)&&!(m.org_secondary_unit_ids||[]).some(id=>lookup.has(id)))).length?'<div class="org-surface"><h3>未分配組織人員</h3>'+members.filter(m=>m.status==='active'&&!lookup.has(m.department_id)&&!(m.org_secondary_unit_ids||[]).some(id=>lookup.has(id))).map(m=>'<div>'+esc(m.display_name)+'</div>').join('')+'</div>':'')+'</div>';
 }
 function wfOrgDownload(snapshot){const blob=new Blob([JSON.stringify(snapshot,null,2)],{type:'application/json;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Work-組織-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 async function wfOrgAdvancedClick(b){
@@ -5603,7 +5603,8 @@ async function wfOrgAdvancedClick(b){
 }
 async function wfOrgAdvancedSubmit(form,f,grants){
  const type=form.dataset.form,effective=f.wf_effective||today();
- if(['wf_org_department','wf_org_edit'].includes(type)&&effective>today()){
+ if(['wf_org_department','wf_org_edit'].includes(type)&&(!wfValidWeeklyDate(effective)||effective<today()))throw Error('生效日期不可早於今天');
+ if(['wf_org_department','wf_org_edit'].includes(type)&&(effective>today()||app.mode==='demo')){
   const units=type==='wf_org_department'?[{id:f.p_unit||crypto.randomUUID(),name:f.name,branch_id:f.branch_id,parent_department_id:f.parent_department_id||null,cross_location:form.elements.namedItem('cross_location').checked}]:[];
   const members=type==='wf_org_edit'?[{id:f.p_member,role:f.p_role,reports_to:f.p_reports_to||null,job_title:f.p_job_title||'',department_id:f.p_department||null,org_managed_unit_ids:grants.p_units,org_review_enabled:grants.p_review,org_secondary_unit_ids:grants.p_secondary,org_review_kinds:grants.p_kinds}]:[];
   await wfOrgCommit(wfOrgPayload(units,members),effective);return true;
@@ -5761,6 +5762,7 @@ $('overlay').addEventListener('submit',async event=>{
   }
   if(app.mode==='demo'){
    if(form.dataset.form==='wf_org_invite'){
+    const allowed=(app.data.departments||[]).filter(d=>d.cross_location||d.branch_id===f.p_branch).map(d=>d.id);if([f.p_department,...grants.p_secondary].filter(Boolean).some(id=>!allowed.includes(id)))throw Error('請確認所屬及兼任組織的工作據點');
     const id=crypto.randomUUID();app.data.trialInvites=[...(app.data.trialInvites||[]),{name:f.p_name,email:f.p_email}];app.data.members.push({id,tenant_id:DEMO_ID,display_name:f.p_name,employee_code:'INV-'+id.slice(0,8),role:f.p_role,branch_id:f.p_branch,department_id:f.p_department||null,reports_to:f.p_reports_to||null,job_title:f.p_job_title||'',status:'active',employment_type:'full_time',user_id:null,org_managed_unit_ids:grants.p_units,org_review_enabled:grants.p_review,org_secondary_unit_ids:grants.p_secondary,org_review_kinds:grants.p_kinds});wfTrialPersist(app.data);render();
     openModal('示範邀請已建立','<p>已模擬建立員工邀請。正式企業才會產生有效的專屬網址；本次不寄信、不建立帳號。</p><div class="modal-actions"><button type="button" class="btn primary" data-action="closeModal">完成</button></div>');return;
    }
@@ -6115,9 +6117,9 @@ function wfPendingQueue(){
 }
 function wfPendingAllowed(row,own){
  const member=person(row.member_id);
- if(row.tenant_id!==app.tenantId||!member||member.tenant_id!==app.tenantId||member.status!=='active')return false;
- return own.id===row.member_id&&member.user_id===app.user?.id||
-  role()!=='employee'&&wfCanReview(row.member_id,'availability');
+ if(row.tenant_id!==app.tenantId)return false;
+ if(own.id===row.member_id)return member?.status==='active'&&member.user_id===app.user?.id;
+ return role()!=='employee'&&wfCanReview(row.member_id,'availability');
 }
 function wfPendingAvailabilityParams(tenant,own,acting){
  const q=new URLSearchParams({tenant_id:'eq.'+tenant,status:'eq.pending'});
@@ -6136,15 +6138,21 @@ async function wfLoadPendingAvailability(){
  try{
   const {begin,end}=wfAttendanceCaseDates(range.from,range.through);
   const own=await verify(),q=wfPendingAvailabilityParams(tenant,own.id,acting);
-  q.set('starts_at','lt.'+end);q.set('ends_at','gt.'+begin);
-  q.set('member.status','eq.active');q.set('member.tenant_id','eq.'+tenant);
-  const columns='id,tenant_id,member_id,starts_at,ends_at,available,note,status,member:wm_members!inner(id,tenant_id,status)';
-  const countUrl='/rest/v1/wm_availability?select=id,member:wm_members!inner(id)&'+q;
-  const count=await call(countUrl,'HEAD',null,app.token);check();
-  if(!Number.isSafeInteger(count)||count<0||count>2000)throw Error('無法確認完整待審時段，請縮小日期區間');
-  const rows=await wfHistoryPages('wm_availability',columns,q.toString(),count,
-   async(table,params)=>{check();const result=await query(table,params);check();return result;});
-  const finalCount=await call(countUrl,'HEAD',null,app.token);check();
+  let rows,count,finalCount;
+  if(acting==='manager'){
+   rows=await call('/rest/v1/rpc/wm_org_pending_availability','POST',{p_tenant:tenant,p_begin:begin,p_end:end},app.token);check();
+   if(!Array.isArray(rows)||rows.length>2000)throw Error('無法確認待審時段');
+   count=finalCount=rows.length;
+  }else{
+   q.set('starts_at','lt.'+end);q.set('ends_at','gt.'+begin);
+   q.set('member.status','eq.active');q.set('member.tenant_id','eq.'+tenant);
+   const columns='id,tenant_id,member_id,starts_at,ends_at,available,note,status,member:wm_members!inner(id,tenant_id,status)';
+   const countUrl='/rest/v1/wm_availability?select=id,member:wm_members!inner(id)&'+q;
+   count=await call(countUrl,'HEAD',null,app.token);check();
+   if(!Number.isSafeInteger(count)||count<0||count>2000)throw Error('無法確認完整待審時段，請縮小日期區間');
+   rows=await wfHistoryPages('wm_availability',columns,q.toString(),count,async(table,params)=>{check();const result=await query(table,params);check();return result;});
+   finalCount=await call(countUrl,'HEAD',null,app.token);check();
+  }
   if(finalCount!==count||rows.some(r=>{
    const start=Date.parse(r.starts_at),endAt=Date.parse(r.ends_at);
    return !/^[a-f0-9-]{36}$/i.test(r.id||'')||r.status!=='pending'||!wfPendingAllowed(r,own)||
