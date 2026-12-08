@@ -4,4 +4,4 @@
 .mini-entry[hidden],.mini-entry [hidden]{display:none!important}
 .mini-entry-mark{font-size:12px;white-space:nowrap;font-weight:650;color:var(--wm-purple)}
 .mini-entry #wfMiniText{flex:1 1 200px}.mini-entry #wfMiniOpen{margin-left:auto}
-@media(max-width:760px){.topbar{height:58px;padding:0 12px}.workspace main{padding:15px 13px calc(72px + env(safe-area-inset-bottom,0px))}.page-head{margin:14px 0 17px}.mini-entry #wfMiniOpen{width:100%;text-align:center}.sidebar{padding-top:calc(19px + env(safe-area-inset-top,0px))}}
+@media(max-width:760px){.topbar{height:58px;padding:0 12px}.workspace main{padding:15px 13px calc(72px + env(safe-area-inset-bottom,0px))}.mini-entry #wfMiniOpen{width:100%;text-align:center}.sidebar{padding-top:calc(19px + env(safe-area-inset-top,0px))}}

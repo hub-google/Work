@@ -549,3 +549,14 @@ body{font-size:14px;line-height:1.6;-webkit-font-smoothing:antialiased}
 @media(prefers-reduced-motion:reduce){.wm-public *, .sidebar{transition:none!important}}
 
 .wf-trial-switch{white-space:nowrap;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;color:#6b4b9d;border:1px solid #cfc4e1;background:#fff}.wf-trial-switch[hidden]{display:none!important}.wf-trial-switch:hover{background:#f3eef8}@media(max-width:700px){.wf-trial-switch{font-size:12px;padding:6px 8px}.top-actions{flex-wrap:wrap;justify-content:flex-end;gap:6px}.topbar{height:auto;min-height:58px;flex-wrap:wrap;padding:8px 12px}}
+
+/* Shared workspace: the active navigation item is the page label. No duplicated heading or empty toolbar. */
+.wf-sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;clip-path:inset(50%)!important;white-space:nowrap!important;border:0!important}
+.workspace #pageDescription[hidden]{display:none!important}
+.workspace .topbar{justify-content:flex-end}
+.workspace .topbar .crumb{display:none}
+.workspace main{padding-top:20px}
+.wf-page-actions{display:flex;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:8px;margin:0 0 14px;min-width:0}
+.wf-page-actions:empty{display:none!important;margin:0!important}
+.wf-page-actions .request-shortcuts{margin:0}
+@media(max-width:760px){.workspace .topbar{justify-content:space-between}.workspace .topbar .crumb{display:flex;flex:1 1 auto;min-width:0}.sidebar.open ~ .workspace .topbar .crumb{visibility:hidden}.workspace main{padding-top:12px}.wf-page-actions{margin-bottom:10px}.workspace .top-actions{margin-left:auto}}

@@ -10,9 +10,47 @@ const results=[];
 const browser=await chromium.launch({headless:true});
 async function check(name,fn){try{await fn();results.push({name,status:'PASS'});}catch(e){results.push({name,status:'FAIL',error:String(e.message).slice(0,400)});throw e;}}
 async function snap(page,name){await page.screenshot({path:new URL(name+'.png',out).pathname,fullPage:true});}
+
+// Screenshot every accessible navigation page, not merely a representative tab.
+// Desktop uses the active sidebar; mobile uses the compact top label when the menu is closed.
+async function auditWorkspace(page,prefix){
+ const ids=await page.locator('#nav button[data-tab]:not([hidden])').evaluateAll(nodes=>nodes.map(n=>n.dataset.tab));
+ assert.ok(ids.length>0,prefix+' has no accessible pages');
+ for(const id of ids){
+  const item=page.locator('#nav button[data-tab="'+id+'"]');
+  const mobile=page.viewportSize().width<=760;
+  if(mobile)await page.locator('#menuToggle').click();
+  await item.click();
+  await page.waitForFunction(id=>document.querySelector('#nav button.active')?.dataset.tab===id&&document.querySelector('#appContent')?.children.length>0,id);
+  await page.evaluate(()=>window.scrollTo(0,0));
+  assert.equal(await page.locator('#demoBanner, #pageEyebrow, .page-head').count(),0,prefix+'/'+id+' duplicate header/banner');
+  const layout=await page.evaluate(()=>{
+   const main=document.querySelector('.workspace main'),heading=document.querySelector('#pageTitle'),actions=document.querySelector('#pageActions'),body=document.querySelector('#appContent');
+   const rect=n=>n.getBoundingClientRect(),style=n=>getComputedStyle(n);
+   return {headingHeight:rect(heading).height,description:style(document.querySelector('#pageDescription')).display,crumb:style(document.querySelector('.crumb')).display,actionsEmpty:actions.children.length===0&&actions.textContent.trim()==='',actionsHeight:rect(actions).height,contentOffset:rect(body).top-rect(main).top,copy:main.innerText};
+  });
+  assert.ok(layout.headingHeight<=1,prefix+'/'+id+' repeated title takes space');
+  assert.equal(layout.description,'none');
+  assert.equal(layout.crumb,mobile?'flex':'none');
+  if(layout.actionsEmpty){assert.equal(layout.actionsHeight,0);assert.ok(layout.contentOffset<=26,prefix+'/'+id+' unnecessary top space '+layout.contentOffset);}
+  assert.doesNotMatch(layout.copy,/本機試用資料|本機試用紀錄與企業試用共用|共用示範資料/);
+  await snap(page,'ui-'+prefix+'-'+id);
+  results.push({name:'介面截圖 '+prefix+'/'+id,status:'PASS',layout:{headingHeight:layout.headingHeight,actionsHeight:layout.actionsHeight,contentOffset:layout.contentOffset}});
+ }
+}
+
 try{
  const p=await browser.newPage({viewport:{width:1440,height:900}});
- await check('首頁與試用入口',async()=>{const r=await p.goto(base);assert.equal(r.status(),200);await p.locator('#wmPublic').waitFor({state:'visible'});await snap(p,'01-home');assert.equal(await p.locator('#appContent').count(),0);await p.locator('#wmPublic a[href="./admin/?view=trial"]').first().click();await p.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步',null,{timeout:45000});await p.locator('#pageTitle').waitFor({state:'visible'});await snap(p,'02-trial-schedule');});
+ await check('首頁與試用入口',async()=>{const r=await p.goto(base);assert.equal(r.status(),200);await p.locator('#wmPublic').waitFor({state:'visible'});await snap(p,'01-home');assert.equal(await p.locator('#appContent').count(),0);await p.locator('#wmPublic a[href="./admin/?view=trial"]').first().click();await p.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步',null,{timeout:45000});await p.locator('#appContent .cards').waitFor({state:'visible'});await snap(p,'02-trial-schedule');});
+ await check('全頁介面：企業與員工試用，桌面及手機逐頁截圖',async()=>{
+  for(const surface of ['admin','employee'])for(const [label,viewport] of [['desktop',{width:1440,height:900}],['mobile',{width:390,height:844}]]){
+   const ctx=await browser.newContext({viewport});const page=await ctx.newPage();try{
+    await page.goto(base+surface+'/?view=trial');
+    await page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');
+    await auditWorkspace(page,surface+'-trial-'+label);
+   }finally{await ctx.close();}
+  }
+ });
  await check('公開試用：全部企業選單與實際下載／設定操作',async()=>{
   const trial=await browser.newContext({viewport:{width:1440,height:900},acceptDownloads:true,geolocation:{latitude:25.033,longitude:121.5654},permissions:['geolocation']});
   const p=await trial.newPage();const errors=[],backend=[];
@@ -87,7 +125,7 @@ try{
  await check('註冊入口',async()=>{await p.goto(base+'admin/?view=register');await p.locator('#registerTab').waitFor({state:'visible'});assert.equal(await p.locator('#registerTab').getAttribute('aria-pressed'),'true');await snap(p,'03-register');});
  await p.close();
  for(const [id,company] of [['owner',ORG_QA_COMPANY],['manager',ORG_QA_COMPANY],['staffA',ORG_QA_COMPANY],['external',ORG_QA_COMPANY_B]]){
-  await check('固定角色登入 '+id,async()=>{const u=ORG_QA_USERS.find(x=>x.id===id);const ctx=await browser.newContext({viewport:id==='staffA'?{width:390,height:844}:{width:1440,height:900}});const p=await ctx.newPage();try{await p.goto(base+'admin/?view=login');const form=p.locator('#overlay form[data-form="auth"]');await form.locator('[name="email"]').fill(u.email);await form.locator('[name="password"]').fill(u.password);await form.locator('#authSubmit').click();await p.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步'&&document.querySelector('#modePill')?.classList.contains('real-pill'),null,{timeout:45000});const names=await p.locator('#tenantPicker option').allTextContents();assert.ok(names.includes(company),'Expected isolated QA company');assert.ok(!names.includes(company===ORG_QA_COMPANY?ORG_QA_COMPANY_B:ORG_QA_COMPANY),'Cross-tenant data exposed');if(id==='staffA'||id==='external'){const role=await p.locator('#wfIdentity').textContent();if(role.includes('一般員工')){assert.equal(await p.locator('#pageTitle').textContent(),'員工請使用工作入口');assert.equal(await p.locator('#nav button:visible').count(),0);}}await snap(p,'04-'+id);await p.locator('#authBtn').click();}finally{await ctx.close();}});
+  await check('固定角色登入 '+id,async()=>{const u=ORG_QA_USERS.find(x=>x.id===id);const ctx=await browser.newContext({viewport:id==='staffA'?{width:390,height:844}:{width:1440,height:900}});const p=await ctx.newPage();try{await p.goto(base+'admin/?view=login');const form=p.locator('#overlay form[data-form="auth"]');await form.locator('[name="email"]').fill(u.email);await form.locator('[name="password"]').fill(u.password);await form.locator('#authSubmit').click();await p.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步'&&document.querySelector('#modePill')?.classList.contains('real-pill'),null,{timeout:45000});const names=await p.locator('#tenantPicker option').allTextContents();assert.ok(names.includes(company),'Expected isolated QA company');assert.ok(!names.includes(company===ORG_QA_COMPANY?ORG_QA_COMPANY_B:ORG_QA_COMPANY),'Cross-tenant data exposed');if(id==='staffA'||id==='external'){const role=await p.locator('#wfIdentity').textContent();if(role.includes('一般員工')){assert.equal(await p.locator('#pageTitle').textContent(),'員工請使用工作入口');assert.equal(await p.locator('#nav button:visible').count(),0);}}await snap(p,'04-'+id);if(id==='owner')await auditWorkspace(p,'admin-owner-desktop');await p.locator('#authBtn').click();}finally{await ctx.close();}});
  }
  for(const [id,viewport,tab] of [['staffA',{width:1440,height:900},'punch'],['staffA',{width:390,height:844},'requests'],['manager',{width:1440,height:900},'approvals']]){
   await check('普通連結員工登入 '+id+' '+tab,async()=>{
@@ -102,7 +140,7 @@ try{
     assert.equal(await page.locator('#nav button[data-tab="settings"]').getAttribute('hidden'),'');
     if(id==='staffA')assert.equal(await page.locator('#nav button[data-tab="approvals"]').getAttribute('hidden'),'');
     assert.equal(lineCalls,0,'ordinary employee portal must not require the LINE SDK or MINI App');
-    await snap(page,'07-direct-'+id+'-'+tab);
+    await snap(page,'07-direct-'+id+'-'+tab);await auditWorkspace(page,'employee-'+id+'-'+(viewport.width<=760?'mobile':'desktop'));
    }finally{await ctx.close();}
   });
  }

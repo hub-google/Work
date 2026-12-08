@@ -545,7 +545,7 @@ function punch(){
  const history=table(['時間（台灣）','類型','來源'],punches.map(x=>tr([taiStamp(x.punched_at),esc(kind(x.kind)),esc(wfPunchSourceLabel(x.source))])));
  const disabled=app.mode==='real'&&(!own||navigator.onLine===false);
  const buttons=wfVisiblePunchKinds().map(k=>'<button type="button" data-action="clock" data-kind="'+k+'" class="btn '+(k==='IN'?'primary':'')+'" '+(disabled?'disabled':'')+'>'+esc(kind(k))+'打卡</button>').join('');
- const identity=wfIsEmployeeTrial()?'<p>打卡員工：'+personLabel(sel)+'；所屬分店：'+esc(branch(person(sel)?.branch_id)?.name||'—')+'</p><p class="muted">試用打卡不需要真實定位，只記錄在此裝置。</p>':app.mode==='demo'?'<div class="notice warning">試用版可選擇示範員工體驗打卡；正式使用時只能為自己打卡。</div><div class="field"><label for="punchMember">員工</label><select id="punchMember">'+options(app.data.members,x=>x.display_name,sel)+'</select></div>':
+ const identity=wfIsEmployeeTrial()?'<p>打卡員工：'+personLabel(sel)+'；所屬分店：'+esc(branch(person(sel)?.branch_id)?.name||'—')+'</p>':app.mode==='demo'?'<div class="field"><label for="punchMember">員工</label><select id="punchMember">'+options(app.data.members,x=>x.display_name,sel)+'</select></div>':
   '<p>打卡員工：'+(own?personLabel(own.member):'未確認在職身分')+'；所屬分店：'+esc(own?branch(own.branch)?.name||'未設定':'—')+'</p>'+
   (navigator.onLine===false?'<p class="notice warning">目前沒有網路，請連線後確認最近一次打卡。</p>':'');
  $('appContent').innerHTML='<div class="split">'+panel('快速打卡',identity+
@@ -867,7 +867,7 @@ function employees(){
  const rows=(app.data.members||[]).map(x=>tr(['<span class="person"><span class="avatar">'+esc(x.display_name[0]||'?')+'</span>'+esc(x.display_name)+'</span>',esc(x.employee_code),esc(branch(x.branch_id)?.name||'—'),esc(({owner:'擁有者',manager:'店長',hr:'人資',employee:'員工'})[x.role]||'角色不明'),esc(wfEmploymentLabel(x.employment_type)),status(x.status)]));
  $('appContent').innerHTML=panel('企業員工　'+app.data.members.length+' 人',table(['姓名','員工編號','分店','角色','聘僱型態','狀態'],rows))+
  panel('分店據點',table(['分店','定位打卡','範圍'],app.data.branches.map(x=>tr([esc(x.name),x.gps_required?'需要 GPS':'未強制 GPS',esc(x.radius_m)+' 公尺']))),manager()?'<button class="btn small" data-action="newBranch">＋ 新增分店</button>':'')+
- '<div class="notice warning">試用版員工為示範資料。正式企業可在「組織與權限」邀請員工，在「LINE 通知」綁定帳號。</div>';
+ '';
 }
 let wfWeeklyReport=null,wfWeeklyRequest=null,wfWeeklyDownload=null;
 let wfTrialWeeklyAttempt=null;
@@ -960,7 +960,7 @@ function render(){
  document.getElementById('wfSchedulePrintSheet')?.wfDispose?.();
  $('modePill').textContent=app.mode==='demo'?'試用版':'企業模式';
  $('modePill').className='pill '+(app.mode==='demo'?'demo-pill':'real-pill');
- $('demoBanner').hidden=app.mode!=='demo';
+
  $('authBtn').textContent=app.token?'登出':'企業登入／註冊';
  $('tenantPicker').hidden=app.mode==='demo'||app.tenants.length<2;
  $('tenantPicker').innerHTML=app.tenants.map(t=>'<option value="'+esc(t.id)+'" '+(t.id===app.tenantId?'selected':'')+'>'+esc(t.name)+'</option>').join('');
@@ -6550,14 +6550,14 @@ render=function(){
  if(wfIsEmployeeTrial()&&app.data){
   if(app.miniRequestedTab){if(wfSurfaceTabs().has(app.miniRequestedTab))app.tab=app.miniRequestedTab;app.miniRequestedTab=null;}
   if(!wfSurfaceTabs().has(app.tab))app.tab='overview';
-  $('modePill').textContent='試用版';$('modePill').className='pill demo-pill';$('demoBanner').hidden=false;$('tenantPicker').hidden=true;$('authBtn').hidden=false;$('authBtn').textContent='員工登入';$('refreshBtn').hidden=false;
+  $('modePill').textContent='試用版';$('modePill').className='pill demo-pill';$('tenantPicker').hidden=true;$('authBtn').hidden=false;$('authBtn').textContent='員工登入';$('refreshBtn').hidden=false;
   wfEmployeeTrialRender();wfSurfaceMenu();return;
  }
  const tabs=wfSurfaceTabs();
  if(wfMiniMode&&tabs.size&&app.miniRequestedTab){const tab=app.miniRequestedTab;app.miniRequestedTab=null;if(tabs.has(tab))app.tab=tab;}
  if(tabs.size&&!tabs.has(app.tab))app.tab='overview';
  if(wfMiniMode&&!wfMiniClientReady){
-  $('pageActions').innerHTML='';$('appContent').innerHTML='';$('authBtn').hidden=true;$('tenantPicker').hidden=true;$('refreshBtn').hidden=true;$('demoBanner').hidden=true;
+  $('pageActions').innerHTML='';$('appContent').innerHTML='';$('authBtn').hidden=true;$('tenantPicker').hidden=true;$('refreshBtn').hidden=true;
   $('overlay').hidden=true;wfSurfaceMenu();$('pageTitle').textContent='工作怪獸';$('pageDescription').textContent='請在 LINE 內使用。';return;
  }
  $('authBtn').hidden=false;$('refreshBtn').hidden=false;
@@ -6572,7 +6572,7 @@ render=function(){
  }
  if(wfAdminMode&&app.tab==='overview'){
   $('pageActions').innerHTML='';$('pageDescription').textContent='管理企業制度、組織與報表。';
-  main.innerHTML='<div class="cards">'+stat('在職員工',(app.data.members||[]).filter(m=>m.status==='active').length)+stat('門市',(app.data.branches||[]).length)+stat('部門',(app.data.departments||[]).length)+'</div>'+panel('企業管理','<p>從選單設定組織、員工、班型、排班規則、假別及打卡規則，或查閱報表。</p>');return;
+  main.innerHTML='<div class="cards">'+stat('在職員工',(app.data.members||[]).filter(m=>m.status==='active').length)+stat('門市',(app.data.branches||[]).length)+stat('部門',(app.data.departments||[]).length)+'</div>';return;
  }
  if(wfAdminMode&&wfAdminPanelTitles[app.tab]){
   const titles=wfAdminPanelTitles[app.tab];
@@ -6645,7 +6645,7 @@ function wfEmployeeTrialRender(){
   main.innerHTML=panel('我的出勤異常',cases.length?table(['項目','狀態'],cases.map(x=>tr([esc(anomalyTitles[x.kind]||x.kind),esc(x.status)]))):'<p>目前沒有待處理的出勤異常。</p>','<button class="btn" data-action="newCorrectionRequest">提出補卡申請</button>');
  }else if(app.tab==='line'){
   const linked=!!app.data.employeeTrialLine?.[id];
-  main.innerHTML=panel('我的 LINE 帳號','<p>目前狀態：<strong>'+(linked?'已模擬綁定':'尚未綁定')+'</strong></p><p class="muted">此處只模擬員工綁定，不會連接真實 LINE 帳號。</p><button class="btn primary" data-employee-trial-line>'+(linked?'模擬解除綁定':'模擬綁定 LINE')+'</button>');
+  main.innerHTML=panel('我的 LINE 帳號','<p>目前狀態：<strong>'+(linked?'已模擬綁定':'尚未綁定')+'</strong></p><button class="btn primary" data-employee-trial-line>'+(linked?'模擬解除綁定':'模擬綁定 LINE')+'</button>');
  }
 }
 document.addEventListener('click',e=>{
