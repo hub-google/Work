@@ -3319,30 +3319,30 @@ function renderAttendanceCases(){
  const me=wfIsEmployeeTrial()?items.filter(x=>x.member_id===getSelected()):app.mode==='real'&&!manager()?
     items.filter(x=>person(x.member_id)?.user_id===app.user?.id):items;
  const opened=me.filter(x=>x.status==='open');
- const rows=me.map(x=>tr([
-  personLabel(x.member_id),esc(branch(app.mode==='real'?x.shift?.branch_id:person(x.member_id)?.branch_id)?.name||'—'),
-  esc(anomalyTitles[x.kind]||'其他出勤異常'),taiStamp(x.expected_at),
-  x.observed_at?taiStamp(x.observed_at):'未找到有效打卡',
-  x.deviation_minutes?esc(x.deviation_minutes)+' 分鐘':'—',
-  x.status==='open'?'<span class="chip pending">'+(x.employee_note?'待主管處理':'待確認')+'</span>':'<span class="chip approved">已結案</span>',
-   esc(x.employee_note||'—'),esc(x.resolution_note||'—'),
-   (wfOwnOpenAnomaly(x.id)?'<button type="button" class="btn small" data-extra="anomalyExplain" data-id="'+esc(x.id)+'">'+(x.employee_note?'修改說明':'提交說明')+'</button> ':'')+
+ const cards=me.map(x=>{
+  const buttons=(wfOwnOpenAnomaly(x.id)?'<button type="button" class="btn small" data-extra="anomalyExplain" data-id="'+esc(x.id)+'">'+(x.employee_note?'修改說明':'提交說明')+'</button> ':'')+
    ((wfOwnMissingAnomaly(x.id)||(wfIsEmployeeTrial()&&wfOwnOpenAnomaly(x.id)&&Object.hasOwn(wfMissingPunchTypes,x.kind)))?'<button type="button" class="btn small" data-extra="anomalyOwnCorrection" data-id="'+esc(x.id)+'">提出本人補卡</button> ':'')+
-   (x.status==='open'&&manager()?'<button type="button" class="btn small" data-extra="anomalyResolve" data-id="'+esc(x.id)+'">結案</button>':'')+
-   (x.status==='resolved'?'—':'')
- ]));
+   (x.status==='open'&&manager()?'<button type="button" class="btn small" data-extra="anomalyResolve" data-id="'+esc(x.id)+'">結案</button>':'');
+  const state=x.status==='open'?'<span class="chip pending">'+(x.employee_note?'待主管處理':'待確認')+'</span>':'<span class="chip approved">已結案</span>';
+  const field=(label,value)=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>';
+  return '<article class="wf-anomaly-card" data-anomaly-id="'+esc(x.id)+'"><div class="wf-anomaly-top"><div><strong>'+esc(anomalyTitles[x.kind]||'其他出勤異常')+'</strong><small>'+ (manager()?personLabel(x.member_id)+' · ':'')+esc(branch(app.mode==='real'?x.shift?.branch_id:person(x.member_id)?.branch_id)?.name||'—')+'</small></div>'+state+'</div>'+
+   '<dl class="wf-anomaly-facts">'+field('應打卡',esc(taiStamp(x.expected_at)))+field('實際打卡',x.observed_at?esc(taiStamp(x.observed_at)):'未打卡')+(x.deviation_minutes?field('偏差',esc(x.deviation_minutes)+' 分鐘'):'')+'</dl>'+
+   (x.employee_note?'<div class="wf-anomaly-note"><b>員工說明</b><p>'+esc(x.employee_note)+'</p></div>':'')+
+   (x.resolution_note?'<div class="wf-anomaly-note"><b>結案結果</b><p>'+esc(x.resolution_note)+'</p></div>':'')+
+   (buttons?'<div class="wf-anomaly-actions">'+buttons+'</div>':'')+'</article>';
+ }).join('');
  const controls=(manager()||app.mode==='real')?'<div class="toolbar"><div class="field"><label for="anomalyFrom">班次起日（台灣）</label>'+
   '<input type="date" id="anomalyFrom" class="filter" value="'+esc(app.anomalyFrom)+'"></div>'+
   '<div class="field"><label for="anomalyThrough">班次迄日（台灣）</label><input type="date" id="anomalyThrough" class="filter" value="'+esc(app.anomalyThrough)+'"></div>'+
   (app.mode==='real'?'<button class="btn" data-extra="lookupAttendance">查詢異常</button>':'')+
   (manager()&&app.mode==='real'?'<button class="btn" data-extra="scanAttendance">掃描已完成班次</button>':'')+'</div>':'';
  const ready=app.mode!=='real'||Array.isArray(search?.rows);
- const detail=ready?table(['員工','分店','種類','應到時間','實際打卡','偏差','狀態','員工說明','結案結果','處理'],rows):
+ const detail=ready?(cards?'<div class="wf-anomaly-list" data-anomaly-ready="true">'+cards+'</div>':'<p class="muted" data-anomaly-ready="true">所選期間沒有出勤異常。</p>'):
   '<p role="status" class="notice">'+esc(search?.error?wfUserError(search.error):(!search?'請選日期後查詢異常':'正在查詢出勤異常…'))+'</p>';
- const period=app.mode==='real'?'僅限目前可見期間':'僅限目前展示資料';
- $('appContent').innerHTML=(ready?'<div class="cards">'+stat('待處理異常',opened.length,period)+
-  stat('已結案',me.filter(x=>x.status==='resolved').length,period)+
-  stat('逾期未處理',opened.filter(x=>new Date(x.due_at)<new Date()).length,'以設定 SLA 計算')+'</div>':'')+
+
+ $('appContent').innerHTML=(ready?'<div class="cards wf-anomaly-summary">'+stat('待處理異常',opened.length)+
+  stat('已結案',me.filter(x=>x.status==='resolved').length)+
+  stat('逾期未處理',opened.filter(x=>new Date(x.due_at)<new Date()).length)+'</div>':'')+
   panel('出勤異常清單',controls+detail);
 }
 const prevRenderForAnomalies=render;

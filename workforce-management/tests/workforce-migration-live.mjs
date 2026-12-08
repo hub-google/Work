@@ -26,6 +26,13 @@ async function auditWorkspace(page,prefix){
   if(mobile)await page.waitForFunction(()=>!document.querySelector('.sidebar').classList.contains('open')&&document.querySelector('.sidebar').getBoundingClientRect().right<=1);
   await page.mouse.move(page.viewportSize().width-4,page.viewportSize().height-4);
   await page.waitForTimeout(300);
+  if(id==='anomalies'&&prefix.startsWith('employee-')){
+   await page.locator('[data-anomaly-ready="true"]').waitFor({timeout:45000});
+   const buttons=page.locator('.wf-anomaly-actions button');
+   for(const button of await buttons.all()){
+    const box=await button.boundingBox();assert.ok(box&&box.x>=0&&box.x+box.width<=page.viewportSize().width+1,'異常按鈕不可超出水平視窗');
+   }
+  }
   assert.equal(await page.locator('#demoBanner, #pageEyebrow, .page-head').count(),0,prefix+'/'+id+' duplicate header/banner');
   const layout=await page.evaluate(()=>{
    const main=document.querySelector('.workspace main'),heading=document.querySelector('#pageTitle'),actions=document.querySelector('#pageActions'),body=document.querySelector('#appContent');
@@ -202,6 +209,43 @@ try{
    }finally{await ctx.close();}
   });
  }
+ await check('正式 QA 異常：本人提交與主管結案、員工查看結果',async()=>{
+  const fixture='59ea4b4d-8dfe-44a8-938a-c754f3bb1d29',missing='6ae6ff81-dfb3-4412-ae5e-e303b883fc21';
+  const login=async(id,surface,viewport)=>{
+   const u=ORG_QA_USERS.find(x=>x.id===id),ctx=await browser.newContext({viewport}),page=await ctx.newPage();
+   await page.goto(base+surface);const form=page.locator('#overlay form[data-form="auth"]');await form.locator('[name="email"]').fill(u.email);await form.locator('[name="password"]').fill(u.password);await form.locator('#authSubmit').click();
+   await page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步'&&document.querySelector('#modePill')?.classList.contains('real-pill'),null,{timeout:45000});return {ctx,page};
+  };
+  const query=async page=>{
+   await page.locator('#anomalyFrom').fill('2026-12-07');await page.locator('#anomalyThrough').fill('2026-12-07');await page.locator('[data-extra="lookupAttendance"]').click();
+   await page.locator('[data-anomaly-ready="true"]').waitFor({timeout:45000});
+  };
+  const staff=await login('staffA','employee/?tab=anomalies',{width:390,height:844});let owner;
+  try{
+   await query(staff.page);
+   const card=staff.page.locator('[data-anomaly-id="'+fixture+'"]'),missingCard=staff.page.locator('[data-anomaly-id="'+missing+'"]');
+   await card.waitFor();await missingCard.waitFor();
+   await missingCard.locator('[data-extra="anomalyOwnCorrection"]').click();
+   await staff.page.locator('form[data-form="request"] [name="correction_type"]').waitFor();
+   assert.equal(await staff.page.locator('form[data-form="request"] [name="correction_type"]').inputValue(),'漏下班卡');await snap(staff.page,'anomaly-real-correction-form');await staff.page.locator('#overlay [data-action="closeModal"]').first().click();
+   // The fixed QA case is reusable for read-only regression after the first verified resolution.
+   const explain=card.locator('[data-extra="anomalyExplain"]');
+   if(await explain.count()){
+    await explain.click();await staff.page.locator('form[data-form="attendance_explain"] textarea').fill('正式QA本人說明驗收');await staff.page.locator('form[data-form="attendance_explain"] [type="submit"]').click();
+    await card.getByText('正式QA本人說明驗收',{exact:true}).waitFor();
+   }
+   await snap(staff.page,'anomaly-real-staff-mobile');
+   owner=await login('owner','admin/?view=login',{width:1280,height:800});
+   await owner.page.locator('#nav [data-tab="anomalies"]').click();await owner.page.locator('[data-extra="anomalyManageView"]').click();await query(owner.page);
+   const managed=owner.page.locator('[data-anomaly-id="'+fixture+'"]');await managed.getByText('正式QA本人說明驗收',{exact:true}).waitFor();
+   const resolve=managed.locator('[data-extra="anomalyResolve"]');
+   if(await resolve.count()){
+    await resolve.click();await owner.page.locator('form[data-form="attendance_resolve"] textarea').fill('正式QA主管確認結案');await owner.page.locator('form[data-form="attendance_resolve"] [type="submit"]').click();
+   }
+   await managed.getByText('正式QA主管確認結案',{exact:true}).waitFor();await snap(owner.page,'anomaly-real-manager');
+   await query(staff.page);await card.getByText('正式QA主管確認結案',{exact:true}).waitFor();assert.equal(await card.locator('[data-extra="anomalyExplain"]').count(),0);await snap(staff.page,'anomaly-real-staff-resolved');
+  }finally{await staff.ctx.close();if(owner)await owner.ctx.close();}
+ });
  await check('獨立 MINI App',async()=>{const p=await browser.newPage({viewport:{width:390,height:844}});const r=await p.goto(base+'mini/');assert.equal(r.status(),200);await p.locator('#wfMiniBanner').waitFor({state:'visible',timeout:30000});await p.waitForFunction(()=>document.querySelector('#pageDescription')?.textContent==='請在 LINE 內使用。',null,{timeout:45000});assert.equal(await p.locator('#nav button:visible').count(),0);await snap(p,'05-mini');await p.close();});
  for(const env of ['developing','review','published']){
   await check('LINE 已登記入口 '+env,async()=>{
