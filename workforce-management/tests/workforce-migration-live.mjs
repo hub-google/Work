@@ -50,6 +50,19 @@ try{
    await snap(p,'trial-complete');
   }finally{await trial.close();}
  });
+ await check('企業與員工雙向試用切換、操作及本機保存',async()=>{
+  const ctx=await browser.newContext({viewport:{width:1280,height:800},acceptDownloads:true});const page=await ctx.newPage();const backend=[];
+  await page.route('**/rest/v1/**',route=>{backend.push(route.request().url());return route.abort();});
+  try{
+   await page.goto(base+'admin/?view=trial');await page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');
+   await page.locator('#wfTrialSwitch').click();await page.waitForURL('**/employee/?view=trial');await page.getByText('立即打卡',{exact:true}).waitFor();
+   assert.equal(await page.locator('#overlay').isVisible(),false);assert.equal(await page.locator('#nav [data-tab="employees"]').isVisible(),false);
+   await page.getByText('立即打卡',{exact:true}).click();await page.locator('[data-action="clock"][data-kind="IN"]').click();await page.waitForFunction(()=>document.querySelector('#appContent')?.innerText.includes('上班未結束'));
+   await page.locator('#nav [data-tab="requests"]').click();await page.locator('[data-action="newLeaveRequest"]').click();await page.locator('[name="reason"]').fill('員工試用驗收');await page.locator('form[data-form="request"] [type="submit"]').click();await page.locator('#overlay').waitFor({state:'hidden'});await page.getByText('員工試用驗收',{exact:true}).waitFor();
+   await page.reload();await page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');await page.locator('#nav [data-tab="requests"]').click();await page.getByText('員工試用驗收',{exact:true}).waitFor();
+   await page.locator('#wfTrialSwitch').click();await page.waitForURL('**/admin/?view=trial');await page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');assert.deepEqual(backend,[]);
+  }finally{await ctx.close();}
+ });
  await check('註冊入口',async()=>{await p.goto(base+'admin/?view=register');await p.locator('#registerTab').waitFor({state:'visible'});assert.equal(await p.locator('#registerTab').getAttribute('aria-pressed'),'true');await snap(p,'03-register');});
  await p.close();
  for(const [id,company] of [['owner',ORG_QA_COMPANY],['manager',ORG_QA_COMPANY],['staffA',ORG_QA_COMPANY],['external',ORG_QA_COMPANY_B]]){
