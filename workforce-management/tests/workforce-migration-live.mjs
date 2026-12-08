@@ -266,6 +266,40 @@ try{
    await page.locator('#wfTrialSwitch').click();await page.waitForURL('**/admin/?view=trial');await page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');assert.deepEqual(backend,[]);
   }finally{await ctx.close();}
  });
+ await check('員工試用換班三方操作與跨分頁隔離',async()=>{
+  const ctx=await browser.newContext({viewport:{width:1280,height:900}}),page=await ctx.newPage(),backend=[],errors=[];
+  await page.route('**/rest/v1/**',route=>{backend.push(route.request().url());return route.abort();});
+  page.on('pageerror',e=>errors.push(e.message));
+  const ready=()=>page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');
+  const actor=async code=>{await clickNav(page,'overview');await page.locator('#wfTrialRole').selectOption(code);await ready();};
+  const data=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('wm_work_trial_v4')));
+  const tag='換班瀏覽器驗收';
+  try{
+   await page.goto(base+'employee/?view=trial');await ready();
+   await actor('W006');await clickNav(page,'inbox');await page.getByText('本週班表已發布',{exact:true}).waitFor();
+   await clickNav(page,'anomalies');await page.locator('[data-anomaly-ready="true"]').waitFor();
+   assert.equal(await page.locator('[data-extra="anomalyResolve"]').count(),0);assert.ok(await page.locator('[data-extra="anomalyExplain"]').count()>0);await snap(page,'trial-superior-anomaly');
+   await actor('W003');await clickNav(page,'schedule');await page.locator('[data-extra="newSwap"]').click();
+   const form=page.locator('form[data-form="swap_create"]'),from=form.locator('[name="source_shift_id"]'),to=form.locator('[name="target_shift_id"]');
+   await form.getByText('已同步最新班表；請確認雙方班次後送出。',{exact:true}).waitFor();
+   const initial=await data(),sourceMember=initial.members.find(m=>m.employee_code==='W003'),targetMember=initial.members.find(m=>m.employee_code==='W011');
+   const ownOptions=await from.locator('option').evaluateAll(els=>els.map(el=>el.value));
+   assert.ok(ownOptions.length>0);assert.ok(ownOptions.every(id=>initial.shifts.find(s=>s.id===id)?.member_id===sourceMember.id));
+   const source=initial.shifts.find(s=>s.id===ownOptions[0]),target=initial.shifts.find(s=>s.member_id===targetMember.id&&s.status==='published'&&s.starts_at===source.starts_at&&s.ends_at===source.ends_at);
+   assert.ok(target,'需要同時段且可交換的另一位同事班次');
+   await from.selectOption(source.id);await to.selectOption(target.id);await form.locator('[name="reason"]').fill(tag);await snap(page,'trial-swap-create');
+   await form.locator('[type="submit"]').click();await page.locator('#overlay').waitFor({state:'hidden'});await ready();
+   const request=(await data()).requests.find(r=>r.reason===tag);assert.ok(request);
+   await actor('W002');await clickNav(page,'approvals');
+   const row=page.locator('#appContent tr').filter({hasText:tag});await row.getByText('等待對方同意',{exact:true}).waitFor();assert.equal(await row.locator('[data-action="approve"]').count(),0);
+   await actor('W011');await clickNav(page,'requests');const consent=page.locator('[data-extra="swapConsent"][data-id="'+request.id+'"]');await consent.waitFor();await snap(page,'trial-swap-consent');
+   page.once('dialog',d=>d.accept());await consent.click();await ready();
+   await actor('W002');await clickNav(page,'approvals');const approve=row.locator('[data-action="approve"]');await approve.waitFor();await snap(page,'trial-swap-review');
+   page.once('dialog',d=>d.accept());await approve.click();await row.getByText('已核准',{exact:true}).waitFor();await ready();
+   const result=await data();assert.equal(result.requests.find(r=>r.id===request.id).status,'approved');assert.equal(result.shifts.find(s=>s.id===source.id).member_id,targetMember.id);assert.equal(result.shifts.find(s=>s.id===target.id).member_id,sourceMember.id);await snap(page,'trial-swap-approved');
+   assert.deepEqual(backend,[],'所有公開試用換班操作不得存取後端');assert.deepEqual(errors,[]);
+  }finally{await ctx.close();}
+ });
  await check('註冊入口',async()=>{await p.goto(base+'admin/?view=register');await p.locator('#registerTab').waitFor({state:'visible'});assert.equal(await p.locator('#registerTab').getAttribute('aria-pressed'),'true');await snap(p,'03-register');});
  await p.close();
  for(const [id,company] of [['owner',ORG_QA_COMPANY],['manager',ORG_QA_COMPANY],['staffA',ORG_QA_COMPANY],['external',ORG_QA_COMPANY_B]]){
