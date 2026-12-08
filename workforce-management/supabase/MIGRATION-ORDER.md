@@ -58,6 +58,8 @@
 
 52. [`20261208052009_workforce_retire_qr_attendance.sql`](./migrations/20261208052009_workforce_retire_qr_attendance.sql) — 停用 QR 打卡三個 RPC 的公開／員工權限，保留原有紀錄與定位打卡；須在第 51 份後執行。
 
+53. [`20261208052120_workforce_optional_break_punch.sql`](./migrations/20261208052120_workforce_optional_break_punch.sql) — 企業休息打卡選項，預設關閉，保留歷史紀錄。
+
 ## 已部署情況與重建注意事項
 
 - 前四份最初透過 Supabase `apply_migration` 套用，已在遠端遷移歷史中。
@@ -80,3 +82,5 @@
 - **2026-11-17 第 51 份驗收：** GitHub Pages 兩個測試入口的 `app.js` 與 `main` 一致，均使用 `wm_archive_table_page`。原通知專用 RPC 已回滾演練確認無相依性後正式移除；統一 API 保留。避免重複維護兩條相同用途的後端程式。
 
 - **2026-12-08 第 52 份驗證：** 已套用共用 Supabase。authenticated 與 anon 均不能執行 QR 打卡、發行或設定三個 RPC；authenticated 仍可執行 `wm_clock`，原有 GPS、本人打卡、歷史紀錄均保留。
+
+- **2026-12-08 第 53 份驗證：** 已套用共用 Supabase；QA 企業回滾交易驗證負責人可設定、一般員工及跨企業修改被拒絕、關閉時休息開始／結束被拒絕但上下班可打卡、開啟時兩種休息打卡可用。未保留測試打卡或設定資料。
