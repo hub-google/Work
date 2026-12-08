@@ -4545,7 +4545,7 @@ render=function(){
   '<p class="muted">班表發布、排班異動、申請結果及出勤異常會顯示站內通知。完成 LINE 綁定後，也可接收 LINE 通知。</p>'+
   '<div class="notice">通知由工作怪獸 LINE 官方帳號發送。</div>'+
   controls+
-  '<p class="muted">發送不代表收件人已讀。</p>');
+  '<p class="muted">LINE API 已接受不代表收件人已讀；實際送達與額度依 LINE 平台記錄。</p>');
 };
 document.addEventListener('click',e=>{
  const btn=e.target.closest('#appContent [data-trial-line]');if(!btn||app.mode!=='demo'||app.tab!=='line')return;

@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'workforce-management/tests/workforce-line-rpc-browser.mjs'
+      - 'workforce-management/tests/workforce-line-monitor.test.mjs'
+      - 'workforce-management/app.js'
       - '.github/workflows/workforce-line-rpc-acceptance.yml'
   workflow_dispatch:
 permissions:
