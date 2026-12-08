@@ -1,4 +1,4 @@
-/* Mobile-first employee and LINE compatibility entry, using the shared brand. */
+/* Mobile-first employee and LINE compatibility entry, using the shared brand. Not loaded by /workforce/. */
 :root{color-scheme:light}
 .mini-entry{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#f7f4fb;border:1px solid #e7e0ef;border-radius:8px;padding:12px 14px;margin-bottom:17px;color:#514267;font-size:13px}
 .mini-entry[hidden],.mini-entry [hidden]{display:none!important}
