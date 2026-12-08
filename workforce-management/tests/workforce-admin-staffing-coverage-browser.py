@@ -78,8 +78,18 @@ def check(browser, role, width):
             assert "2025/02/04 00:30:00" in rows.nth(1).inner_text()
             assert any(table=="wm_shifts" and branch=="eq."+fx.B and status==["eq.published"]
                        for table,branch,status,_ in f.coverage_reads)
+            reads = len(f.coverage_reads)
+            toggle = panel.get_by_role("checkbox", name="只看人力缺口")
+            toggle.check()
+            assert panel.locator("tbody tr:visible").count() == 1
+            assert panel.get_by_role("status").inner_text() == "顯示 1 個有缺口的時段。"
+            toggle.uncheck()
+            assert panel.locator("tbody tr:visible").count() == 3
+            assert panel.get_by_role("status").inner_text() == "共 3 個時段，1 個有缺口。"
+            assert len(f.coverage_reads) == reads
             p.locator("#wfStaffingBranch").select_option(BRANCH_OTHER)
             assert panel.get_by_text("缺 1 人", exact=True).count() == 0
+            assert toggle.count() == 0
             button.click()
             panel.get_by_text("此分店於所選期間沒有已設定的最低人力班段。", exact=True).wait_for()
         assert not f.errors and not f.writes, (f.errors, f.writes)

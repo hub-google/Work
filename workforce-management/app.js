@@ -3819,17 +3819,34 @@ function wfStaffingPanel(){
  const latest=key===wfStaffingCoverage?.context&&app.data===wfStaffingCoverage.snapshot?wfStaffingCoverage.result:null;
  const branchSelector='<div class="field"><label for="wfStaffingBranch">分店</label>'+
   '<select id="wfStaffingBranch">'+options((app.data?.branches||[]).filter(b=>b.tenant_id===app.tenantId),b=>b.name,branch?.id)+'</select></div>';
- const rows=(latest||[]).flatMap(result=>result.slices.map(s=>tr([
+ const segments=(latest||[]).flatMap(result=>result.slices.map(s=>({result,s})));
+ const shortages=segments.filter(({s})=>s.missing>0).length;
+ const rows=segments.map(({result,s})=>tr([
   esc(taiStamp(result.ruleStart)+' ～ '+taiStamp(result.ruleEnd)),esc(taiStamp(s.start)+' ～ '+taiStamp(s.end)),
   result.needed,s.covered,s.missing?'<span class="chip rejected">缺 '+s.missing+' 人</span>':'達標'
- ])));
+ ]).replace('<tr>','<tr data-staffing-shortage="'+(s.missing>0?'yes':'no')+'">'));
  return panel('已發布班表人力覆蓋',
   '<p class="muted">依目前日／週／月檢視，計算同時排定人數，扣除已核准請假。草稿不計；這不是實際到班或工時法遵。</p>'+
   '<div class="toolbar">'+branchSelector+periodFields+
   '<button class="btn" data-extra="staffingCoverage" '+(!branch||busy||!validDate?'disabled':'')+'>'+(busy?'核對中…':'核對已發布人力')+'</button></div>'+
-  (latest?(latest.length?table(['最低人力班段','檢視區間（台灣）','最低需求','已排定','缺口'],rows):
+  (latest?(latest.length?'<div id="wfStaffingResults" data-segments="'+segments.length+'" data-shortages="'+shortages+'">'+
+   (wfAdminMode?'<label><input type="checkbox" id="wfStaffingOnlyShortages"> 只看人力缺口</label>'+
+   '<p class="muted" role="status" id="wfStaffingResultCount">共 '+segments.length+' 個時段，'+shortages+' 個有缺口。</p>':'')+
+   table(['最低人力班段','檢視區間（台灣）','最低需求','已排定','缺口'],rows)+'</div>':
    '<p class="muted" role="status">此分店於所選期間沒有已設定的最低人力班段。</p>'):''));
 }
+document.addEventListener('change',event=>{
+ const check=event.target;
+ if(check.id!=='wfStaffingOnlyShortages')return;
+ const results=check.closest('#wfStaffingResults');
+ if(!results)return;
+ const {segments,shortages}=results.dataset;
+ for(const row of results.querySelectorAll('[data-staffing-shortage="no"]'))row.hidden=check.checked;
+ results.querySelector('.table-wrap').hidden=check.checked&&shortages==='0';
+ results.querySelector('#wfStaffingResultCount').textContent=check.checked?
+  shortages==='0'?'所選期間沒有排班缺口。':'顯示 '+shortages+' 個有缺口的時段。':
+  '共 '+segments+' 個時段，'+shortages+' 個有缺口。';
+});
 function exportCalendar(){return wfExportScopedSchedule('csv');}
 function wfPrintScheduleRows(rows,context){
  const days=wfStaffingDays(context.date,context.view);

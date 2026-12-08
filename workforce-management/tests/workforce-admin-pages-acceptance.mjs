@@ -510,6 +510,10 @@ export async function runAdminFeatureAcceptance({browser,account,company,foreign
     await panel.getByText('缺 2 人',{exact:true}).waitFor();
     assert.equal(state.shiftReads,1);
     assert.deepEqual((await panel.locator('tbody td').allTextContents()).slice(-3),['2','0','缺 2 人']);
+    const only=panel.getByRole('checkbox',{name:'只看人力缺口'});
+    await only.check();
+    assert.equal(await panel.getByRole('status').innerText(),'顯示 1 個有缺口的時段。');
+    assert.equal(state.shiftReads,1);
     await shot('21-admin-simulated-staffing-coverage',{target:panel,mask:[panel.locator('#wfStaffingBranch')]});
    }finally{guard.observed.staffing=null;}
   });
