@@ -553,14 +553,14 @@ export async function runAdminFeatureAcceptance({browser,account,company,foreign
     await shot('21-admin-simulated-staffing-coverage',{target:panel,mask:[panel.locator('#wfStaffingBranch')]});
    }finally{guard.observed.staffing=null;}
   });
-  await check('企業員工部門：兩個管理入口使用相同門市範圍（唯讀，未儲存）',async()=>{
+  await check('企業員工組織單位：兩個管理入口使用相同據點與跨據點範圍（唯讀，未儲存）',async()=>{
    await nav(p,'org');
    const edit=p.locator('#appContent .org-tree [data-org="edit"]').first();
    const id=await edit.getAttribute('data-id');
    assert.match(id,/^[a-f0-9-]{36}$/i);
    await edit.click();
    let form=p.locator('#overlay form[data-form="wf_org_edit"]');
-   const note='只列這位員工所屬門市的部門，跨店支援不改變所屬部門。';
+   const note='可選所屬據點及跨據點組織單位，跨店支援不改變所屬組織。';
    await form.getByText(note,{exact:true}).waitFor();
    const readOptions=(form,selector)=>form.locator(selector+' option').evaluateAll(rows=>
     rows.map(el=>[el.value,el.disabled,el.selected]));
