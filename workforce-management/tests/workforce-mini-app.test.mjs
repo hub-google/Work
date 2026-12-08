@@ -185,7 +185,7 @@ test('Trial status and sign-in entry are not duplicated across workspaces',()=>{
   assert.equal((html.match(/id="modePill"/g)||[]).length,1);
   assert.equal((html.match(/id="authBtn"/g)||[]).length,1);
   assert.ok(!html.includes('id="switchReal"'));
-  assert.ok(html.includes('共用示範資料'));
+  assert.ok(html.includes('共用示範資料')||html.includes('本機試用資料'));
  }
 });
 

@@ -36,6 +36,13 @@ try{
    await tab('schedule');await p.locator('[data-wf-availability="cutoff"]').click();await p.locator('[name="p_cutoff_hours"]').fill('12');await p.locator('form[data-form="wf_availability_cutoff"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});assert.ok((await p.locator('#appContent').innerText()).includes('12 小時'));
    await tab('org');await p.locator('[data-org="department"]').first().click();await p.locator('form[data-form="wf_org_department"] [name="name"]').fill('示範部門');await p.locator('form[data-form="wf_org_department"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});
    await p.locator('[data-org="invite"]').first().click();await p.locator('[name="p_email"]').fill('demo@example.com');await p.locator('[name="p_name"]').fill('示範員工');await p.locator('form[data-form="wf_org_invite"] [type="submit"]').click();await p.getByText('示範邀請已建立',{exact:true}).waitFor();
+   await p.locator('#overlay [data-action="closeModal"]').last().click();
+   await tab('schedule');await p.locator('[data-action="newTemplate"]').click();await p.locator('form[data-form="template"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});assert.ok((await p.locator('#appContent').innerText()).includes('示範班型'));
+   await p.reload();await p.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');
+   await tab('schedule');assert.ok((await p.locator('#appContent').innerText()).includes('示範班型'));assert.ok((await p.locator('#appContent').innerText()).includes('12 小時'));
+   await tab('anomalies');assert.ok((await p.locator('#appContent').innerText()).includes('7 分鐘'));
+   await tab('requests');await p.locator('[data-extra="newLeaveGrant"]').click();await p.locator('form[data-form="leave_grant"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});
+   await tab('periods');await p.locator('[data-action="monthPreview"]').click();await download('[data-action="monthExport"]','.csv');
    assert.deepEqual(errors,[]);
    await snap(p,'trial-complete');
   }finally{await trial.close();}
