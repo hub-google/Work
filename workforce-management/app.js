@@ -6872,7 +6872,7 @@ function wfGroupSidebar(){
   if(byTab.has('overview'))nav.appendChild(byTab.get('overview'));
   const used=new Set(['overview']);
   for(const [label,tabs] of groups){
-   const detail=document.createElement('details');detail.className='wf-menu-group';
+   const detail=document.createElement('details');detail.className='wf-menu-group';detail.open=true;
    const summary=document.createElement('summary');summary.textContent=label;summary.style.cssText='cursor:pointer;padding:9px 8px;font-weight:700;color:inherit;font-size:13px;border-radius:6px';
    const children=document.createElement('div');children.style.cssText='margin:0 0 4px 12px;padding-left:6px;border-left:1px solid var(--wm-line,#d8d5df)';
    for(const tab of tabs){const btn=byTab.get(tab);if(btn){children.appendChild(btn);used.add(tab);}}
