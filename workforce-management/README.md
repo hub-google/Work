@@ -12,6 +12,16 @@
 
 員工在網頁或 LINE 工作入口登入後直接點擊打卡，沿用門市 GPS 定位規則。取消動態 QR 打卡及其設定；保留既有歷史出勤資料。試用版在使用者裝置保存，無須實際定位。
 
+## 2026-12-08 組織圖與分權管理
+
+- 組織層級由企業自行命名、增刪、排序；支援多個互不隸屬的根單位、任意下級與跨據點單位。
+- 組織圖直接建立／編輯／移動組織單位、邀請指定單位員工、移入現有人員、指定主管。已有人員、下級或主管授權的單位不可直接刪除。
+- 主管可選明確的多單位管理範圍（包含下級）或沿用原直屬管理鏈；可獨立關閉差勤簽核權。一般員工、主管、HR、負責人的角色不等同組織層級名稱。跨體系授權必須明確指定。
+- 組織班表只顯示企業設定範圍內已發布班次；班表查看不會授予審核權。正式後端的資料列可見範圍與審核權均受檢查。
+- 參考 [Workday 組織管理](https://www.workday.com/en-us/products/human-capital-management/human-resource-management/org-management.html)、[SAP SuccessFactors 組織圖](https://learning.sap.com/courses/sap-successfactors-platform-project-team-orientation/working-with-organization-chart_f62459ca-5a43-4067-a5e4-740cbb5b635d)、[Odoo 部門管理](https://www.odoo.com/documentation/19.0/applications/hr/employees/departments.html) 的組織與權限分離概念。
+- **後續功能，尚未交付：** 多重員工正式歸屬／矩陣專案關係、指定期間代理審核、異動生效日及歷史組織圖、組織調整預覽、細分各類差勤簽核及排班權限、組織批次匯入匯出。現有多單位主管授權不等於完整矩陣式人資系統；不可把規劃當已完成。
+- 資料庫 QA 已驗證平行隔離及多單位主管、簽核開關。瀏覽器新案例已加入，仍需以實際發布版本驗收。
+
 ## 依角色開始操作
 
 | 角色 | 從哪裡開始 | 操作與邊界 |
