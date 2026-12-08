@@ -56,6 +56,8 @@
 50. [`20261117195000_workforce_archive_gateway.sql`](./migrations/20261117195000_workforce_archive_gateway.sql) — 整合 33 類營運資料的 Owner／HR 權限及分頁 API，**須在第 49 份之後執行**。
 51. [`20261117200200_workforce_retire_legacy_archive.sql`](./migrations/20261117200200_workforce_retire_legacy_archive.sql) — 主版已驗收統一 API 後，移除舊通知專用 RPC，**須在第 50 份之後執行**。
 
+52. [`20261208052009_workforce_retire_qr_attendance.sql`](./migrations/20261208052009_workforce_retire_qr_attendance.sql) — 停用 QR 打卡三個 RPC 的公開／員工權限，保留原有紀錄與定位打卡；須在第 51 份後執行。
+
 ## 已部署情況與重建注意事項
 
 - 前四份最初透過 Supabase `apply_migration` 套用，已在遠端遷移歷史中。
@@ -76,3 +78,5 @@
 - **2026-11-17 第 50 份驗收：** 授權封存 API 已透過交易回滾演練及正式套用；針對 HR 測試 33 種白名單資料來源、完整通知數量核對、跨企業/一般員工/邀請憑證表格存取拒絕。前端所有 33 類資料均走同一授權函式，避免混用個人 RLS 清單造成漏匯出。仍非 Auth／Storage 備份及跨表交易一致性還原。
 
 - **2026-11-17 第 51 份驗收：** GitHub Pages 兩個測試入口的 `app.js` 與 `main` 一致，均使用 `wm_archive_table_page`。原通知專用 RPC 已回滾演練確認無相依性後正式移除；統一 API 保留。避免重複維護兩條相同用途的後端程式。
+
+- **2026-12-08 第 52 份驗證：** 已套用共用 Supabase。authenticated 與 anon 均不能執行 QR 打卡、發行或設定三個 RPC；authenticated 仍可執行 `wm_clock`，原有 GPS、本人打卡、歷史紀錄均保留。
