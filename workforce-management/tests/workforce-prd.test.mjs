@@ -460,7 +460,8 @@ test('local trial uses durable isolated data and default attendance settings can
  const store=new Map();let serial=0;const fakeStorage={getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)};
  const start=src.indexOf("const wfTrialKey="),end=src.indexOf("async function query(",start);
  const context=vm.createContext({localStorage:fakeStorage,structuredClone,crypto:{randomUUID:()=>String(++serial)},banner:()=>{},render:()=>{},closeModal:()=>{},DEMO_ID:'demo-test',today:()=> '2026-12-08',dayAdd:(s,n)=>{const d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);},taiDay:s=>s.slice(0,10)});
- vm.runInContext(src.slice(start,end)+"\nconst app={data:wfTrialRead()};function branch(id){return app.data.branches.find(b=>b.id===id)}",context);
+ const orgStart=src.indexOf('function wfOrgSnapshotLocal('),orgEnd=src.indexOf('function wfOrgPayload(',orgStart);
+ vm.runInContext(src.slice(start,end)+src.slice(orgStart,orgEnd)+"\nconst app={data:wfTrialRead()};function branch(id){return app.data.branches.find(b=>b.id===id)}",context);
  const seed=await vm.runInContext("demo()",context);assert.equal(seed.members.length,5);assert.equal(seed.branches.length,2);assert.ok(seed.branches[0].gps_required);assert.ok(seed.punches.length>0);
  vm.runInContext("wfTrialSave('attendance_rule',{grace_minutes:'5',anomaly_sla_hours:'48',quiet_from:'22:00:00',quiet_until:'08:00:00'});wfTrialMemory=null",context);
  const saved=await vm.runInContext("demo()",context);assert.equal(saved.attendanceRules.quiet_from,'22:00');assert.equal(saved.attendanceRules.grace_minutes,5);
@@ -472,4 +473,35 @@ test('local trial uses durable isolated data and default attendance settings can
  vm.runInContext("wfTrialMemory=null",context);
  const reloaded=await vm.runInContext("demo()",context);assert.ok(reloaded.departments.some(d=>d.name==='本機測試部門'));assert.equal(reloaded.leaveBalances[seed.members[2].id].find(p=>p.label==='特別休假').granted_hours,96);
  assert.doesNotMatch(src,/\/rpc\/wm_demo_/);
+});
+
+
+test('Organization import and history support multiple affiliations without modifying the input snapshot',()=>{
+ const a=src.indexOf('function wfOrgReviewKinds('),b=src.indexOf('function wfOrgPayload(',a);
+ const c=src.indexOf('function wfOrgChain('),d=src.indexOf('function wfOrgScopeOptions(',c);
+ const helpers=new Function('app','structuredClone',src.slice(c,d)+src.slice(a,b)+';return {merge:wfOrgTrialMerge,snapshot:wfOrgSnapshotLocal,capture:wfOrgTrialCapture};')({},structuredClone);
+ const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+ const data={tenant:{id:id(1)},branches:[{id:id(2)},{id:id(3)}],departments:[{id:id(4),name:'一',branch_id:id(2),cross_location:true},{id:id(5),name:'二',branch_id:id(3),cross_location:true}],members:[{id:id(6),role:'employee',status:'active',display_name:'測試員工',branch_id:id(2),department_id:id(4)}],attendanceRules:{org_level_names:['任意層級'],org_schedule_level:0}};
+ const before=JSON.stringify(data);
+ helpers.capture(data);
+ const payload={format:'work-org-v1',tenant_id:id(1),units:[{id:id(5),name:'二改名',branch_id:id(3),cross_location:true}],members:[{id:id(6),org_secondary_unit_ids:[id(5)]}]};
+ const merged=helpers.merge(data,payload).data;
+ assert.equal(JSON.stringify({...data,orgHistory:undefined}),before);
+ assert.deepEqual(merged.members[0].org_secondary_unit_ids,[id(5)]);
+ assert.equal(merged.departments[1].name,'二改名');
+ assert.equal(merged.orgHistory[0].snapshot.units[1].name,'二');
+ assert.throws(()=>helpers.merge(data,{...payload,tenant_id:id(99)}),/企業不符/);
+ assert.throws(()=>helpers.merge(data,{...payload,units:[{id:id(4),name:'循環',branch_id:id(2),parent_department_id:id(4)}]}),/循環/);
+ helpers.capture(merged);assert.equal(merged.orgHistory.length,2);
+});
+test('Advanced organization controls and restricted server RPCs are connected',()=>{
+ for(const name of ['wm_org_review_access','wm_org_save_delegation','wm_org_revoke_delegation','wm_org_snapshot','wm_org_import','wm_org_plan_change','wm_org_cancel_plan','wm_org_set_member_extended','wm_org_invite_extended','wm_org_pending_availability'])assert.ok(src.includes(name),name);
+ const migrationText=migration('20261208062120_workforce_matrix_review_delegation.sql');
+ assert.match(migrationText,/org_secondary_unit_ids/);
+ assert.match(migrationText,/can_approve_kind/);
+ assert.match(migrationText,/g\.revoked_at is null/);
+ const history=migration('20261208062303_workforce_org_history_effective_import.sql');
+ assert.match(history,/preview rollback/);
+ assert.match(history,/enable row level security/);
+ assert.match(history,/wm-org-effective-date/);
 });
