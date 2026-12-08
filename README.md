@@ -27,3 +27,10 @@
 - SQL 實測：成員狀態查詢、員工不能 flush、跨企業拒絕、偽造 LINE ID Token 拒絕；匿名不能執行 action，authenticated 不能讀取 Vault token 或直接執行 worker。
 - 真實瀏覽器驗收：獨立 [LINE SQL RPC 截圖 workflow](.github/workflows/workforce-line-rpc-acceptance.yml)，使用固定隔離 QA 企業的真實登入帳號，企業桌機與員工手機截圖、RPC 請求驗證、禁止 Edge 呼叫。正式 Pages workflow 也會執行同一驗收。不能用試用資料或截圖代替手機 LINE 實機綁定與通知接收測試。
 - 舊 Edge 部署 workflow 已取消部署功能，僅保留一次性刪除入口，需正式頁面截圖驗收成功及 Work 專用 Supabase 管理憑證；沒有憑證時不能宣稱已從 Supabase 刪除。
+
+### 正式驗收與舊端點停用
+
+- [正式 Pages 全站驗收](https://github.com/hub-google/Work/actions/runs/48010842676) 全部成功；[正式網址的真實登入截圖及結果](https://github.com/hub-google/Work/actions/runs/48010842676/artifacts/16144224759)：企業負責人 2 次 SQL RPC、員工 1 次 SQL RPC、Edge 呼叫均為 0。
+- LINE 官方 API 從資料庫 Vault 憑證驗證：bot/info HTTP 200 且 OA 身分正確、message/validate/push HTTP 200（僅驗證格式，未發送訊息）、兩種角色各六格選單與正式 MINI 連結正確。
+- [一次性刪除嘗試](https://github.com/hub-google/Work/actions/runs/48014527665) 的正式網站驗收通過；刪除步驟因 Work repo 缺少 SUPABASE_ACCESS_TOKEN 未執行。舊端點已部署成不讀取憑證、不查詢資料庫、不發送任何外部請求的 HTTP 410 Gone 回應；正式讀回確認。原 Edge 業務原始碼從 MAIN 移除，僅保留手動實體刪除 workflow。不得將 410 退役狀態冒稱已刪除。完成實體刪除後應回讀 404 並確認管理清單不存在 wm-line。
+- 當前沒有已綁定的 LINE 使用者，真實 LINE 手機身分綁定及收件尚未驗收；須以授權測試者手機完成，不能偽造 LINE 身分或以驗證格式代替實際收件。
