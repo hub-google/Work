@@ -380,7 +380,11 @@ function heading(actions=''){const d=TABS[app.tab];$('pageTitle').textContent=d[
 function stat(label,value,note=''){return '<div class="stat"><div class="label">'+esc(label)+'</div><div class="value">'+esc(value)+'</div><div class="note">'+esc(note)+'</div></div>';}
 function table(head,rows){return '<div class="table-wrap"><table class="data-table"><thead><tr>'+head.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.join(''):'<tr><td colspan="'+head.length+'" class="empty">目前沒有資料</td></tr>')+'</tbody></table></div>';}
 function tr(cells){return '<tr>'+cells.map(x=>'<td>'+x+'</td>').join('')+'</tr>';}
-function panel(title,content,actions=''){return '<div class="panel"><div class="section-title"><h2>'+title+'</h2>'+actions+'</div>'+content+'</div>';}
+function panel(title,content,actions=''){
+ // Keep useful subsection labels; suppress headings that simply repeat the active page.
+ const repeated=({schedule:['我的班表'],inbox:['站內通知'],anomalies:['我的出勤異常','出勤異常清單','企業異常判定設定'],line:['我的 LINE 帳號','我的 LINE 帳號綁定','LINE 通知中心'],approvals:['簽核工作清單']})[app.tab]?.includes(title);
+ return '<div class="panel"><div class="section-title'+(repeated?' wf-repeated-section':'')+(!actions&&repeated?' wf-empty-section':'')+'"><h2'+(repeated?' class="wf-sr-only"':'')+'>'+title+'</h2>'+actions+'</div>'+content+'</div>';
+}
 function rowButtons(id,mode){if(!manager())return '';if(mode==='shift')return '<button class="btn small danger" data-action="cancelShift" data-id="'+id+'">取消班次</button>';if(mode==='draft')return '<button class="btn small" data-action="publishShift" data-id="'+id+'">發布</button>';return '';}
 function memberFilter(selected='',name='member_id'){let arr=app.data?.members||[];if(wfIsEmployeeTrial())arr=arr.filter(m=>m.id===getSelected());if(app.mode==='real'&&!manager())arr=arr.filter(m=>m.user_id===app.user?.id);return '<select name="'+name+'" required>'+options(arr,m=>m.display_name,selected)+'</select>';}
 function branchFilter(selected='',name='branch_id'){return '<select name="'+name+'" required>'+options(app.data?.branches||[],b=>b.name,selected)+'</select>';}

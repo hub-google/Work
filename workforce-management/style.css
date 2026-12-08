@@ -560,3 +560,7 @@ body{font-size:14px;line-height:1.6;-webkit-font-smoothing:antialiased}
 .wf-page-actions:empty{display:none!important;margin:0!important}
 .wf-page-actions .request-shortcuts{margin:0}
 @media(max-width:760px){.workspace .topbar{justify-content:space-between}.workspace .topbar .crumb{display:flex;flex:1 1 auto;min-width:0}.sidebar.open ~ .workspace .topbar .crumb{visibility:hidden}.workspace main{padding-top:12px}.wf-page-actions{margin-bottom:10px}.workspace .top-actions{margin-left:auto}}
+
+/* A single navigation label also replaces equivalent panel headings; retain any section action buttons. */
+.workspace .section-title.wf-empty-section{display:none!important}
+.workspace .section-title.wf-repeated-section:not(.wf-empty-section){justify-content:flex-end;margin-bottom:12px}

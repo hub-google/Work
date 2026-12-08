@@ -9,7 +9,7 @@ await mkdir(out,{recursive:true});
 const results=[];
 const browser=await chromium.launch({headless:true});
 async function check(name,fn){try{await fn();results.push({name,status:'PASS'});}catch(e){results.push({name,status:'FAIL',error:String(e.message).slice(0,400)});throw e;}}
-async function snap(page,name){await page.screenshot({path:new URL(name+'.png',out).pathname,fullPage:true});}
+async function snap(page,name){await page.screenshot({path:new URL(name+'.png',out).pathname,fullPage:true,animations:'disabled'});}
 
 // Screenshot every accessible navigation page, not merely a representative tab.
 // Desktop uses the active sidebar; mobile uses the compact top label when the menu is closed.
@@ -23,6 +23,9 @@ async function auditWorkspace(page,prefix){
   await item.click();
   await page.waitForFunction(id=>document.querySelector('#nav button.active')?.dataset.tab===id&&document.querySelector('#appContent')?.children.length>0,id);
   await page.evaluate(()=>window.scrollTo(0,0));
+  if(mobile)await page.waitForFunction(()=>!document.querySelector('.sidebar').classList.contains('open')&&document.querySelector('.sidebar').getBoundingClientRect().right<=1);
+  await page.mouse.move(page.viewportSize().width-4,page.viewportSize().height-4);
+  await page.waitForTimeout(300);
   assert.equal(await page.locator('#demoBanner, #pageEyebrow, .page-head').count(),0,prefix+'/'+id+' duplicate header/banner');
   const layout=await page.evaluate(()=>{
    const main=document.querySelector('.workspace main'),heading=document.querySelector('#pageTitle'),actions=document.querySelector('#pageActions'),body=document.querySelector('#appContent');
@@ -32,6 +35,7 @@ async function auditWorkspace(page,prefix){
   assert.ok(layout.headingHeight<=1,prefix+'/'+id+' repeated title takes space');
   assert.equal(layout.description,'none');
   assert.equal(layout.crumb,mobile?'flex':'none');
+  assert.equal(await page.locator('#appContent .wf-repeated-section h2:not(.wf-sr-only)').count(),0);
   if(layout.actionsEmpty){assert.equal(layout.actionsHeight,0);assert.ok(layout.contentOffset<=26,prefix+'/'+id+' unnecessary top space '+layout.contentOffset);}
   assert.doesNotMatch(layout.copy,/本機試用資料|本機試用紀錄與企業試用共用|共用示範資料/);
   await snap(page,'ui-'+prefix+'-'+id);
@@ -59,7 +63,7 @@ try{
   try{
    await p.goto(base+'admin/?view=trial');
    await p.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步',null,{timeout:45000});
-   const tab=async id=>{await p.locator('#nav [data-tab="'+id+'"]').click();await p.locator('#appContent .panel, #appContent .org-surface').first().waitFor({state:'visible'});assert.equal(await p.getByText('請登入具備設定權限的企業帳號後使用此功能。',{exact:true}).count(),0);};
+   const tab=async id=>{await p.locator('#nav [data-tab="'+id+'"]').click();await p.locator('#appContent .panel, #appContent .org-surface, #appContent .cards').first().waitFor({state:'visible'});assert.equal(await p.getByText('請登入具備設定權限的企業帳號後使用此功能。',{exact:true}).count(),0);};
    for(const id of ['overview','schedule','requests','employees','org','settings','anomalies','line','periods','reports'])await tab(id);
    const download=async(selector,ext)=>{const button=p.locator(selector);await button.waitFor({state:'visible'});const [file]=await Promise.all([p.waitForEvent('download'),button.click()]);assert.ok(file.suggestedFilename().endsWith(ext));assert.equal(await file.failure(),null);};
    await download('[data-action="exportCsv"]','.csv');
