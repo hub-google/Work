@@ -276,7 +276,9 @@ try{
     assert.ok(approved.ok(),'主管補卡核准失敗');const approval=await approved.json();assert.equal((approval.id?approval:approval[0]).status,'approved');
     await approve.waitFor({state:'hidden'});await snap(reviewer.page,'anomaly-correction-approved-manager');
    }finally{await reviewer.ctx.close();}
-   await staff.page.locator('#menuToggle').click();await staff.page.locator('#nav [data-tab="requests"]').click();await staff.page.locator('#appContent').getByText(correctionTag,{exact:false}).waitFor({timeout:45000});await snap(staff.page,'anomaly-correction-approved-employee');
+   await staff.page.locator('#refreshBtn').click();await staff.page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');await staff.page.locator('#menuToggle').click();await staff.page.locator('#nav [data-tab="requests"]').click();
+   const reasonButton=staff.page.locator('[data-extra="requestHistoryReason"][data-id="'+correctionId+'"]');await reasonButton.waitFor({timeout:45000});const resultRow=reasonButton.locator('xpath=ancestor::tr');assert.ok((await resultRow.innerText()).includes('已核准'),'員工未看到補卡核准狀態');await snap(staff.page,'anomaly-correction-approved-employee');
+   await reasonButton.click();await staff.page.locator('#overlay').getByText(correctionTag,{exact:false}).waitFor();await staff.page.locator('#overlay [data-action="closeModal"]').first().click();
    await staff.page.locator('#menuToggle').click();await staff.page.locator('#nav [data-tab="anomalies"]').click();await query(staff.page);
    // The fixed QA case is reusable for read-only regression after the first verified resolution.
    const explain=card.locator('[data-extra="anomalyExplain"]');
