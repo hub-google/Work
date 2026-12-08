@@ -154,7 +154,7 @@ test('Public marketing, enterprise administration and LINE are separate surfaces
  assert.match(admin,/id="appContent"/);
  assert.match(client,/function wfSurfaceTabs/);
  assert.match(client,/wfMiniClientReady=liff\.isInClient\(\)&&liff\.isLoggedIn\(\)/);
- assert.match(client,/function qrUrl\(token\)\{return wfEmployeeEntry/);
+ assert.doesNotMatch(client,/function qrUrl\(|data-qr-action/);
  assert.match(client,/wfEmployeeEntry\(\{invite:result\.token\}\)/);
  assert.match(client,/員工請使用工作入口/);
 });
@@ -193,7 +193,7 @@ test('Trial status and sign-in entry are not duplicated across workspaces',()=>{
 
 test('Trial setup is locally editable and location requires an explicit click',()=>{
  const app=src('../app.js');
- assert.ok(app.includes("['qr_setting','attendance_rule','branch_gps'].includes(name))return wfTrialSave"));
+ assert.ok(app.includes("['attendance_rule','branch_gps'].includes(name))return wfTrialSave"));
  assert.ok(app.includes('wfTrialApply(data)'));
  assert.ok(app.includes("locate.addEventListener('click'"));
  assert.ok(app.includes('navigator.geolocation.getCurrentPosition(pos=>'));

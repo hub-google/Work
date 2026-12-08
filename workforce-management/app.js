@@ -45,9 +45,9 @@ const wfEmployeeMode=/(?:^|\/)employee(?:\/|\/index\.html)?$/.test(location.path
 const wfAdminMode=/(?:^|\/)admin(?:\/|\/index\.html)?$/.test(location.pathname);
 const wfWebQuery=new URLSearchParams(location.search);
 const wfWebView=wfMiniMode?'':(wfWebQuery.get('view')||(wfAdminMode?'workspace':''));
-const wfWebDeepLink=!wfMiniMode&&(wfWebQuery.has('invite')||wfWebQuery.has('wqr')||wfWebQuery.has('code')||/^(?:#)?(?:.*&)?(?:invite|access_token|type)=/.test(location.hash||''));
+const wfWebDeepLink=!wfMiniMode&&(wfWebQuery.has('invite')||wfWebQuery.has('code')||/^(?:#)?(?:.*&)?(?:invite|access_token|type)=/.test(location.hash||''));
 const wfWebExplicit=!wfMiniMode&&(['trial','login','register','workspace'].includes(wfWebView)||wfWebDeepLink);
-const wfEmployeeTrial=wfEmployeeMode&&wfWebQuery.get('view')==='trial'&&!['invite','legacy_invite','wqr','code'].some(k=>wfWebQuery.has(k))&&!location.hash;
+const wfEmployeeTrial=wfEmployeeMode&&wfWebQuery.get('view')==='trial'&&!['invite','legacy_invite','code'].some(k=>wfWebQuery.has(k))&&!location.hash;
 const wfWebTrial=(wfWebView==='trial'&&!wfWebDeepLink)||wfEmployeeTrial;
 const wfIsEmployeeTrial=()=>wfEmployeeTrial&&app.mode==='demo';
 function wfWebRoute(view){
@@ -62,7 +62,7 @@ const wfMiniEnvironment=new URLSearchParams(location.search).get('line_env')||
 const wfMiniEnvironmentNames={developing:'開發測試',review:'送審測試',published:'正式發布'};
 // OA rich-menu deep links are deliberately read only after liff.init() resolves.
 // LINE temporarily stores link parameters in liff.state during initialization.
-const wfMiniMenuTabs=new Set(['punch','schedule','requests','approvals','inbox','overview','qr','line','anomalies','reports']);
+const wfMiniMenuTabs=new Set(['punch','schedule','requests','approvals','inbox','overview','line','anomalies','reports']);
 // Normal HTTPS employee portal never requires LINE or LIFF to start.
 let wfMiniClientReady=wfEmployeeMode;
 const wfPublishedMiniUrl='https://miniapp.line.me/2012649406-KzlLEZT6/';
@@ -71,8 +71,7 @@ function wfEmployeeEntry(params={}){const u=new URL('../employee/',location.href
 function wfMiniOpenRequestedTab(){
  if(!wfMiniMode)return;
  const target=new URLSearchParams(location.search).get('tab');
- const qr=new URLSearchParams(location.search).get('wqr');
- if(qr&&/^[0-9a-f]{48}$/i.test(qr)){app.qrToken=qr;app.miniRequestedTab='qr';}
+ if(target==='qr'||new URLSearchParams(location.search).has('wqr')){app.miniRequestedTab='punch';}
  else if(target&&wfMiniMenuTabs.has(target)){
   app.miniRequestedTab=target;
   if(target==='schedule'&&new URLSearchParams(location.search).get('section')==='swap')app.miniRequestedSection='swap';
@@ -183,7 +182,7 @@ function wfTrialSeed(){
  }
  return {tenant:{id:tenant_id,name:'工作怪獸示範企業',is_demo:true},branches,departments,members,leavePolicies,entitlements,shifts,punches,requirements,requests,
   templates:[['早班','09:00','18:00'],['中班','12:00','21:00'],['晚班','15:00','23:00']].map(([name,starts_local,ends_local])=>row({name,starts_local,ends_local,break_minutes:60})),
-  scheduleRules:{effective_from,min_rest_minutes:660,max_shift_minutes:540,max_week_minutes:2400},attendanceRules:{grace_minutes:5,anomaly_sla_hours:48,quiet_from:'22:00',quiet_until:'08:00'},availabilityPolicy:{cutoff_hours:24},qrSettings:branches.map((b,i)=>row({branch_id:b.id,enabled:i===0,allow_gps_replacement:false})),memberBranches:[row({member_id:members[2].id,branch_id:branches[1].id,active_from:effective_from,active_until:null})],availability:[],closures:[],adjustments:[],attendanceCases:[],notifications:[],corrections:[],requestDocs:[],leaveBalances:{},requestStages:[],leaveCancellations:[],leaveAmendments:[],server_at:new Date().toISOString()};
+  scheduleRules:{effective_from,min_rest_minutes:660,max_shift_minutes:540,max_week_minutes:2400},attendanceRules:{grace_minutes:5,anomaly_sla_hours:48,quiet_from:'22:00',quiet_until:'08:00'},availabilityPolicy:{cutoff_hours:24},memberBranches:[row({member_id:members[2].id,branch_id:branches[1].id,active_from:effective_from,active_until:null})],availability:[],closures:[],adjustments:[],attendanceCases:[],notifications:[],corrections:[],requestDocs:[],leaveBalances:{},requestStages:[],leaveCancellations:[],leaveAmendments:[],server_at:new Date().toISOString()};
 }
 function wfTrialPrepareEmployee(data){
  if(data.employeeTrialSeeded)return data;
@@ -211,11 +210,10 @@ function wfTrialMonth(data,year,month){
  const daily=attendanceRows(data.punches||[],from,to,id=>data.members.find(m=>m.id===id));
  return {tenant_id:DEMO_ID,year,month,rows:data.members.map(m=>{const work=daily.filter(x=>x.member_id===m.id),scheduled_minutes=data.shifts.filter(x=>x.member_id===m.id&&x.status==='published'&&taiDay(x.starts_at)>=from&&taiDay(x.starts_at)<=to).reduce((n,x)=>n+(Date.parse(x.ends_at)-Date.parse(x.starts_at))/60000,0),observed_minutes=work.reduce((n,x)=>n+(x.incomplete?0:x.workMinutes),0),leave_minutes=data.requests.filter(x=>x.member_id===m.id&&x.kind==='leave'&&x.status==='approved'&&taiDay(x.starts_at)>=from&&taiDay(x.starts_at)<=to).reduce((n,x)=>n+(Date.parse(x.ends_at)-Date.parse(x.starts_at))/60000,0);return {name:m.display_name,employee_code:m.employee_code,scheduled_minutes,observed_minutes,leave_minutes,incomplete_count:work.filter(x=>x.incomplete).length,hourly_rate:m.hourly_rate,estimated_cost:Math.round(observed_minutes/60*(m.hourly_rate||0))};})};
 }
-const wfTrialSetup={qr:new Map(),gps:new Map(),attendance:null,cutoff:null,orgMembers:new Map(),orgDepartments:[],line:{linked:8,pending:6,sent:24,skipped:2,rows:[]}};
+const wfTrialSetup={gps:new Map(),attendance:null,cutoff:null,orgMembers:new Map(),orgDepartments:[],line:{linked:8,pending:6,sent:24,skipped:2,rows:[]}};
 function wfTrialApply(data){
  if(!data)return;
  data.branches=(data.branches||[]).map(b=>({...b,...wfTrialSetup.gps.get(b.id)}));
- data.qrSettings=[...(data.qrSettings||[]).filter(q=>!wfTrialSetup.qr.has(q.branch_id)),...wfTrialSetup.qr.values()];
  if(wfTrialSetup.attendance)data.attendanceRules={...data.attendanceRules,...wfTrialSetup.attendance};
  if(wfTrialSetup.cutoff!==null)data.availabilityPolicy={...data.availabilityPolicy,cutoff_hours:wfTrialSetup.cutoff};
  data.members=(data.members||[]).map(m=>({...m,...wfTrialSetup.orgMembers.get(m.id)}));
@@ -223,10 +221,9 @@ function wfTrialApply(data){
  wfTrialBalances(data);
 }
 function wfTrialSave(name,data,gpsConfig){
- if(name==='qr_setting'||name==='branch_gps'){
+ if(name==='branch_gps'){
   if(!branch(data.branch_id))throw Error('請選擇示範門市');
-  if(name==='qr_setting')wfTrialSetup.qr.set(data.branch_id,{branch_id:data.branch_id,enabled:data.enabled==='true',allow_gps_replacement:data.allow_gps_replacement==='true'});
-  else wfTrialSetup.gps.set(data.branch_id,gpsConfig.values);
+  wfTrialSetup.gps.set(data.branch_id,gpsConfig.values);
  }else{
   const grace=Number(data.grace_minutes),sla=Number(data.anomaly_sla_hours);
   const normalize=v=>{const x=String(v??'');return /^([01]\d|2[0-3]):[0-5]\d(?::00)?$/.test(x)?x.slice(0,5):null;};
@@ -301,7 +298,7 @@ async function reload(silent=false){
    if(!tenants.some(t=>t.id===tenant))tenant=tenants[0]?.id||'';
    if(tenant){
     const p='tenant_id=eq.'+encodeURIComponent(tenant),scheduleRuleDay=today();
-    const [branches,members,shifts,punches,requests,entitlements,availability,departments,templates,requirements,notifications,corrections,leavePolicies,attendanceRuleRows,requestDocs,scheduleRuleRows,memberBranches,qrSettings,leaveCancellations,availabilityPolicy,leaveAmendments]=await Promise.all([
+    const [branches,members,shifts,punches,requests,entitlements,availability,departments,templates,requirements,notifications,corrections,leavePolicies,attendanceRuleRows,requestDocs,scheduleRuleRows,memberBranches,leaveCancellations,availabilityPolicy,leaveAmendments]=await Promise.all([
      query('wm_branches','select=*&'+p+'&order=name'),query('wm_members','select=id,tenant_id,branch_id,user_id,display_name,employee_code,role,employment_type,status,created_at,department_id,reports_to,job_title,hired_on,left_on,skills&'+p+'&order=employee_code'),
      query('wm_shifts','select=*&'+p+'&order=starts_at.desc&limit=600'),query('wm_punches','select=*&'+p+'&order=punched_at.desc&limit=600'),
      query('wm_requests','select=*&'+p+'&order=created_at.desc&limit=300'),query('wm_leave_entitlements','select=*&'+p),
@@ -313,7 +310,6 @@ async function reload(silent=false){
      // Filter by Taiwan's date before applying the result limit, just as the scheduling rule is enforced.
      query('wm_schedule_rules','select=*&'+p+'&effective_from=lte.'+scheduleRuleDay+'&order=effective_from.desc&limit=1'),
      query('wm_member_branches','select=*&'+p+'&order=active_from.desc'),
-     query('wm_branch_qr_settings','select=*&'+p),
      call('/rest/v1/rpc/wm_list_leave_cancellations','POST',{p_tenant:tenant},app.token),
      call('/rest/v1/rpc/wm_get_availability_policy','POST',{p_tenant:tenant},app.token),
      call('/rest/v1/rpc/wm_list_leave_amendments','POST',{p_tenant:tenant},app.token) ]);
@@ -326,7 +322,7 @@ async function reload(silent=false){
     }
     data={tenant:tenants.find(t=>t.id===tenant),branches,members,shifts,punches,requests,
       entitlements,availability,departments,templates,requirements,notifications,
-      corrections,leavePolicies,attendanceRules:attendanceRuleRows[0]||null,requestDocs,scheduleRules:scheduleRuleRows.find(x=>x.tenant_id===tenant&&x.effective_from<=scheduleRuleDay)||null,memberBranches,qrSettings,leaveCancellations,availabilityPolicy,leaveAmendments,
+      corrections,leavePolicies,attendanceRules:attendanceRuleRows[0]||null,requestDocs,scheduleRules:scheduleRuleRows.find(x=>x.tenant_id===tenant&&x.effective_from<=scheduleRuleDay)||null,memberBranches,leaveCancellations,availabilityPolicy,leaveAmendments,
       leaveBalances:{},requestStages:[],server_at:new Date().toISOString()};
     const selected=wfSelectMember(members,app.focusMember,mode,tenant,userId);
     if(selected){
@@ -549,7 +545,7 @@ function punch(){
   '<p>打卡員工：'+(own?personLabel(own.member):'未確認在職身分')+'；所屬分店：'+esc(own?branch(own.branch)?.name||'未設定':'—')+'</p>'+
   (navigator.onLine===false?'<p class="notice warning">目前沒有網路，請連線後確認最近一次打卡。</p>':'');
  $('appContent').innerHTML='<div class="split">'+panel('快速打卡',identity+
-  '<p class="muted">需要定位的門市，請先允許瀏覽器取得位置。</p><div class="flex">'+buttons+
+  '<p class="muted">點選打卡即可；若公司要求定位，請允許瀏覽器取得位置。</p><div class="flex">'+buttons+
   '</div><div id="wfPunchRecovery" role="status">'+wfPunchRecoveryHtml(own)+'</div>'+wfLatestPunchPanel())+panel('最近打卡紀錄',history)+'</div>';
  void wfRefreshLatestPunch();
 }
@@ -1431,7 +1427,6 @@ $('tenantPicker').onchange=async e=>{
  if(tenant===app.tenantId)return;
  wfWorkspaceGeneration++;
  app.attendanceDetail=null;app.attendanceDetailDraft=null;app.monthPreview=null;app.monthPreviewRun=null;app.data=null;app.focusMember='';
- clearWorkforceQr();
  app.tenantId=tenant;closeModal();
  $('appContent').innerHTML='<div class="loading">切換企業，正在讀取資料...</div>';
  $('pageActions').innerHTML='';
@@ -1866,7 +1861,7 @@ action=async function(name,data){
  if(name==='assign_branch')wfValidateBranchSupport(data);
  const gpsConfig=name==='branch_gps'?wfBranchGpsConfig(data):null;
  if(gpsConfig?.error)throw Error(gpsConfig.error.message);
- if(app.mode==='demo'&&['qr_setting','attendance_rule','branch_gps'].includes(name))return wfTrialSave(name,data,gpsConfig);
+ if(app.mode==='demo'&&['attendance_rule','branch_gps'].includes(name))return wfTrialSave(name,data,gpsConfig);
  const templateConfig=name==='template'?wfShiftTemplateConfig(data):null;
  if(templateConfig?.error)throw Error(templateConfig.error.message);
  if(name==='leave_policy')wfCheckLeavePolicyEditor(data);
@@ -1938,9 +1933,6 @@ action=async function(name,data){
        visible[0].tenant_id!==tenant_id||visible[0].status!=='open')throw Error('無法確認此案件仍可結案');
     result=await rpc('wm_resolve_attendance_anomaly',{p_id:data.id,p_note:data.note});
    }
-   else if(name==='qr_setting')result=await rpc('wm_save_qr_setting',{
-    p_tenant:tenant_id,p_branch:data.branch_id,
-    p_enabled:data.enabled==='true',p_gps_replace:data.allow_gps_replacement==='true'});
    else if(name==='assign_branch')result=await rpc('wm_assign_branch',{
     p_tenant:tenant_id,p_member:data.member_id,p_branch:data.branch_id,
     p_from:data.active_from,p_until:data.active_until||null});
@@ -4652,173 +4644,7 @@ document.addEventListener('click',e=>{
 
 
 
-/* HR-ATT-04: short-lived authenticated QR issue and scan (no unverified demo punch). */
-TABS.qr=['動態 QR 打卡','門市顯示 90 秒動態 QR，已登入員工掃碼打卡。'];
-document.querySelector('#nav').insertAdjacentHTML('beforeend',
- '<button type="button" data-tab="qr"><span>▦</span> 動態 QR</button>');
-extraNames.add('qr_setting');
-app.qrToken=new URLSearchParams(location.search).get('wqr')||'';
-if(!/^[0-9a-f]{48}$/i.test(app.qrToken))app.qrToken='';
-app.issuedQr=null;
-let wfQrExpiryTimer=null,wfQrIssueSerial=0;
-function clearWorkforceQr(){
- wfQrIssueSerial++;
- clearTimeout(wfQrExpiryTimer);wfQrExpiryTimer=null;
- app.issuedQr=null;
-}
-function currentWorkforceQr(){
- const issued=app.issuedQr;
- return issued?.scope===wfWorkspaceScope()&&Date.parse(issued.expires_at)>Date.now()?issued:null;
-}
-function expireWorkforceQr(issued){
- if(app.issuedQr!==issued)return;
- const sameScope=issued.scope===wfWorkspaceScope();
- clearTimeout(wfQrExpiryTimer);wfQrExpiryTimer=null;
- app.issuedQr=null;
- if(sameScope&&app.tab==='qr'){
-  const box=$('wmQrIssued');
-  if(box)box.textContent='QR 已逾時，請重新產生。';
- }
-}
-if(app.qrToken)app.tab='qr';
-function qrUrl(token){return wfEmployeeEntry({wqr:token,tab:'qr'});}
-async function drawWorkforceQr(issued){
- const root=$('wmQrGraphic');if(!root)return;
- root.textContent='';
- try{
-  if(!window.QRCode){
-   await new Promise((resolve,reject)=>{
-    const script=document.createElement('script');
-    script.src='./vendor/qrcode.min.js';script.async=true;
-    script.onload=resolve;script.onerror=()=>reject(Error('QR 繪製元件無法載入'));
-    document.head.appendChild(script);
-   });
-  }
-  if(currentWorkforceQr()!==issued||$('wmQrGraphic')!==root)return;
-  new window.QRCode(root,{text:qrUrl(issued.token),width:240,height:240,
-   correctLevel:window.QRCode.CorrectLevel.M});
- }catch(err){if(currentWorkforceQr()===issued&&$('wmQrGraphic')===root){root.textContent='QR 圖碼無法顯示，請使用下方連結。';banner(err.message,true);}}
-}
-function qrPage(){
- heading();
- if(app.mode==='demo'){
-  const rows=(app.data?.branches||[]).map(b=>{
-   const c=(app.data.qrSettings||[]).find(x=>x.branch_id===b.id)||{};
-   return tr([esc(b.name),c.enabled?'已啟用':'未啟用',c.allow_gps_replacement?'可替代 GPS':'仍依 GPS 規則']);
-  });
-  $('appContent').innerHTML=panel('門市 QR 打卡設定',
-   '<p class="muted">試用操作僅在此裝置生效，不會產生正式打卡憑證。</p>'+table(['分店','QR 打卡','定位要求'],rows),
-   '<button class="btn" data-qr-action="settings">修改 QR 規則</button>');
-  return;
- }
- if(app.mode!=='real'||!app.token){
-  $('appContent').innerHTML=panel('企業員工身分確認',
-   '<div class="notice">登入企業帳號後才能使用門市 QR 打卡。</div>');
-  return;
- }
- const conf=app.data?.qrSettings||[];
- const branches=app.data?.branches||[];
- const issued=currentWorkforceQr();
- let html=panel('員工掃描後打卡',
-  '<p class="muted">門市若啟用專用打卡連結，點擊連結或掃描 QR 碼後即可登入打卡。連結會定期更新。</p>'+
-  '<input type="hidden" id="wmQrToken" value="'+esc(app.qrToken)+'">'+
-  (app.qrToken?'<p>已開啟門市打卡連結，請選擇打卡類型。</p>':'<p class="notice">請先開啟門市提供的打卡連結，或使用一般出勤打卡。</p>')+
-  '<div class="flex">'+['IN','OUT','BREAK_START','BREAK_END'].map(k=>
-   '<button class="btn" data-qr-action="clock" data-kind="'+k+'" '+(!app.qrToken?'disabled':'')+'>'+esc(kind(k))+'</button>').join('')+'</div>'+
-  '<div class="notice">若門市要求定位，掃描 QR 碼後仍可能需要開啟定位。</div>');
- if(manager()){
-  let active='';
-  if(issued){
-   active='<div class="inset" id="wmQrIssued" role="status"><div id="wmQrGraphic"></div>'+
-    '<p>門市：'+esc(issued.branchName)+'</p>'+
-    '<p>QR 有效至：'+esc(taiStamp(issued.expires_at))+'</p>'+
-    '<p><a href="'+esc(qrUrl(issued.token))+'" rel="noopener">開啟打卡頁面</a></p></div>';
-  }
-  html=panel('主管產生門市 QR',
-   '<div class="field"><label>門市</label><select id="wmQrBranch">'+options(branches,x=>x.name,issued?.branchId)+'</select></div>'+
-   '<button class="btn primary" data-qr-action="issue">產生打卡 QR 碼（90 秒有效）</button>'+active)+html;
- }
- const rows=branches.map(b=>{
-  const c=conf.find(x=>x.branch_id===b.id)||{};
-  return tr([esc(b.name),c.enabled?'已啟用':'未啟用',
-   c.allow_gps_replacement?'可替代 GPS':'仍依 GPS 規則']);
- });
- html+=panel('門市 QR 打卡設定',
-  table(['分店','QR 打卡','定位要求'],rows),
-  ['owner','hr'].includes(role())?'<button class="btn" data-qr-action="settings">修改 QR 規則</button>':'');
- $('appContent').innerHTML=html;
- if(issued&&manager())void drawWorkforceQr(issued);
-}
-const oldQrRender=render;
-render=function(){
- oldQrRender();
- if(app.tab==='qr'&&app.data)qrPage();
-};
-function showQrSettingsForm(){
- if(app.mode!=='demo'&&(app.mode!=='real'||!['owner','hr'].includes(role())))throw Error('需要企業負責人或人資權限');
- showExtraForm('門市 QR 打卡設定','qr_setting',[
-  {name:'branch_id',label:'門市',html:selectField('branch_id',options(app.data?.branches||[],b=>b.name))},
-  {name:'enabled',label:'是否啟用',html:selectField('enabled',
-   '<option value="true">啟用</option><option value="false">停用</option>')},
-  {name:'allow_gps_replacement',label:'是否允許 QR 取代 GPS',html:selectField('allow_gps_replacement',
-   '<option value="false">不允許，仍須 GPS</option><option value="true">允許短效 QR 替代定位</option>')}
- ],'儲存 QR 設定');
- const branchSelect=$('branch_id'),enabled=$('enabled'),replaceGps=$('allow_gps_replacement');
- const sync=()=>{const c=(app.data?.qrSettings||[]).find(x=>x.branch_id===branchSelect.value)||{};enabled.value=String(!!c.enabled);replaceGps.value=String(!!c.allow_gps_replacement);};
- branchSelect.addEventListener('change',sync);sync();
-}
-async function issueWorkforceQr(){
- if(!app.token||!manager()||app.mode!=='real')throw Error('需登入主管帳號');
- const branchId=$('wmQrBranch')?.value,branch=app.data?.branches?.find(row=>row.id===branchId);
- if(!branch)throw Error('請選擇目前企業的門市');
- const scope=wfWorkspaceScope(), serial=++wfQrIssueSerial;
- let result;
- try{
-  result=await call('/rest/v1/rpc/wm_issue_qr','POST',
-   {p_tenant:app.tenantId,p_branch:branchId},app.token);
- }catch(err){
-  if(serial!==wfQrIssueSerial||scope!==wfWorkspaceScope()||app.tab!=='qr')return;
-  throw err;
- }
- if(serial!==wfQrIssueSerial||scope!==wfWorkspaceScope()||app.tab!=='qr'||!manager())return;
- const remaining=Date.parse(result?.expires_at)-Date.now();
- if(!/^[0-9a-f]{48}$/i.test(result?.token||'')||!Number.isFinite(remaining)||remaining<=0)
-  throw Error('未取得有效的門市 QR，請重新產生');
- clearTimeout(wfQrExpiryTimer);
- const issued={scope,branchId,branchName:branch.name,token:result.token,expires_at:result.expires_at};
- app.issuedQr=issued;
- wfQrExpiryTimer=setTimeout(()=>expireWorkforceQr(issued),remaining);
- qrPage();
- banner('90 秒 QR 已產生，超過有效期限請重新產生');
-}
-async function clockWorkforceQr(kindValue){
- if(app.mode!=='real'||!app.token)throw Error('請先登入正式企業');
- const token=($('wmQrToken')?.value||app.qrToken||'').trim();
- if(!/^[0-9a-f]{48}$/i.test(token))throw Error('沒有有效的 48 碼 QR 憑證');
- const result=await call('/rest/v1/rpc/wm_clock_qr','POST',
-  {p_token:token,p_kind:kindValue,p_key:crypto.randomUUID()},app.token);
- app.qrToken='';
- const u=new URL(location.href);
- if(u.searchParams.has('wqr')){
-  u.searchParams.delete('wqr');
-  history.replaceState(null,'',u.pathname+u.search+u.hash);
- }
- await reload(true);
- banner('已完成 '+kind(kindValue)+'：'+taiStamp(result.server_at));
-}
-document.addEventListener('click',async e=>{
- if(!e.target.closest('#appContent, #pageActions'))return;
- const b=e.target.closest('[data-qr-action]');if(!b||b.disabled)return;
- b.disabled=true;
- try{
-  if(b.dataset.qrAction==='settings')showQrSettingsForm();
-  else if(b.dataset.qrAction==='issue')await issueWorkforceQr();
-  else if(b.dataset.qrAction==='clock')await clockWorkforceQr(b.dataset.kind);
- }catch(err){banner(err.message,true);}
- finally{b.disabled=false;}
-});
-
-
+/* Attendance uses only the authenticated direct punch flow. Legacy QR history remains readable. */
 
 /* HR-RPT-02/03/05: privacy-preserving date/employee/department filtering and personal CSV. */
 app.attendanceDetail=null;
@@ -5412,7 +5238,7 @@ document.addEventListener('click',async e=>{
  const original=[...nav.querySelectorAll('button[data-tab]')];
  const buttons=new Map(original.map(el=>[el.dataset.tab,el]));
  const groups=[
-  ['工作空間',['overview','schedule','punch','qr']],
+  ['工作空間',['overview','schedule','punch']],
   ['人員與假勤',['requests','approvals','employees','inbox']],
   ['報表與營運',['reports','periods','anomalies','line','settings']]
  ];
@@ -6657,17 +6483,17 @@ async function wfSyncMiniMenu(){
  }catch{/* A menu refresh must not interrupt normal attendance and applications. */}
 }
 function wfSurfaceTabs(){
- if(wfIsEmployeeTrial())return new Set(['overview','schedule','punch','requests','inbox','reports','anomalies','line','qr']);
+ if(wfIsEmployeeTrial())return new Set(['overview','schedule','punch','requests','inbox','reports','anomalies','line']);
  const manages=app.mode==='demo'||(app.token&&app.data&&manager());
  if(wfMiniMode){
   if(!wfMiniClientReady||!app.token||!app.data)return new Set();
-  const daily=['overview','schedule','punch','requests','inbox','line','qr','reports','anomalies'];
+  const daily=['overview','schedule','punch','requests','inbox','line','reports','anomalies'];
   if(manages)daily.push('approvals');
   return new Set(daily);
  }
  if(wfAdminMode){
   if(!manages)return new Set();
-  const setup=['overview','employees','org','schedule','requests','reports','settings','anomalies','qr','line','periods'];
+  const setup=['overview','employees','org','schedule','requests','reports','settings','anomalies','line','periods'];
   if(app.mode==='real'&&['owner','hr'].includes(role()))setup.push('backup');
   return new Set(setup);
  }
@@ -6677,12 +6503,11 @@ const wfAdminPanelTitles={
  schedule:new Set(['班型範本','門市最低人力需求','企業排班休息與工時規則','可排班時段提交截止時間','已發布班表人力覆蓋']),
  requests:new Set(['假別政策與生效版本']),
  anomalies:new Set(['企業異常判定設定']),
- qr:new Set(['門市 QR 打卡設定']),
  line:new Set(['LINE 通知中心'])
 };
-const wfLineConfigurationPanels=new Set(['班型範本','門市最低人力需求','企業排班休息與工時規則','假別政策與生效版本','企業異常判定設定','門市 QR 打卡設定','LINE 通知中心']);
-const wfAdminNames={overview:'企業管理總覽',schedule:'排班設定',requests:'假別設定',anomalies:'出勤異常規則',qr:'QR 打卡設定',line:'LINE 通知管理'};
-const wfLineNames={overview:'工作總覽',schedule:'班表',punch:'出勤打卡',requests:'差勤申請',approvals:'審核中心',inbox:'通知',line:'LINE 帳號綁定',qr:'QR 打卡',reports:'工時紀錄',anomalies:'出勤異常'};
+const wfLineConfigurationPanels=new Set(['班型範本','門市最低人力需求','企業排班休息與工時規則','假別政策與生效版本','企業異常判定設定','LINE 通知中心']);
+const wfAdminNames={overview:'企業管理總覽',schedule:'排班設定',requests:'假別設定',anomalies:'出勤異常規則',line:'LINE 通知管理'};
+const wfLineNames={overview:'工作總覽',schedule:'班表',punch:'出勤打卡',requests:'差勤申請',approvals:'審核中心',inbox:'通知',line:'LINE 帳號綁定',reports:'工時紀錄',anomalies:'出勤異常'};
 function wfSurfaceMenu(){
  const allowed=wfSurfaceTabs(),nav=$('nav');
  for(const btn of nav.querySelectorAll('button[data-tab]')){
@@ -6741,7 +6566,7 @@ render=function(){
   main.replaceChildren(...keep);$('pageActions').innerHTML='';
   if(!keep.length)main.innerHTML=panel('企業設定','<p>請登入具備設定權限的企業帳號後使用此功能。</p>');
   main.querySelectorAll('[data-action="copyWeek"]').forEach(b=>b.remove());
-  $('pageDescription').textContent=({schedule:'設定班型、人力需求與排班規則。',requests:'設定假別、審核層級及員工假期額度。',anomalies:'設定出勤異常判定與提醒規則。',qr:'設定門市 QR 打卡規則。',line:'查看企業 LINE 通知發送狀況。'})[app.tab];
+  $('pageDescription').textContent=({schedule:'設定班型、人力需求與排班規則。',requests:'設定假別、審核層級及員工假期額度。',anomalies:'設定出勤異常判定與提醒規則。',line:'查看企業 LINE 通知發送狀況。'})[app.tab];
  }
  if(wfMiniMode){
   void wfSyncMiniMenu();
@@ -6803,8 +6628,6 @@ function wfEmployeeTrialRender(){
  }else if(app.tab==='line'){
   const linked=!!app.data.employeeTrialLine?.[id];
   main.innerHTML=panel('我的 LINE 帳號','<p>目前狀態：<strong>'+(linked?'已模擬綁定':'尚未綁定')+'</strong></p><p class="muted">此處只模擬員工綁定，不會連接真實 LINE 帳號。</p><button class="btn primary" data-employee-trial-line>'+(linked?'模擬解除綁定':'模擬綁定 LINE')+'</button>');
- }else if(app.tab==='qr'){
-  main.innerHTML=panel('QR 打卡','<p>正式使用時掃描門市產生的短效 QR 碼即可打卡；試用不產生正式憑證。</p><div class="flex"><button class="btn primary" data-action="clock" data-kind="IN">模擬 QR 上班打卡</button><button class="btn" data-action="clock" data-kind="OUT">模擬 QR 下班打卡</button></div>'+table(['時間','類型','來源'],punchRows(events.slice(0,5))));
  }
 }
 document.addEventListener('click',e=>{

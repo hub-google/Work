@@ -224,22 +224,12 @@ test('HR-SCH-05 tenant-defined hour/rest and cross-store permissions protect rea
  assert.match(src,/showScheduleRulesForm/);
  assert.match(src,/showBranchSupportForm/);
 });
-test('HR-ATT-04 QR is 90 seconds, identity checked, replay-guarded and locally rendered',()=>{
- const code=migration('20261105_workforce_dynamic_qr_clock.sql');
- const replay=migration('20261105_workforce_qr_replay_guard.sql');
- for(const term of ['wm_qr_challenges','wm_branch_qr_settings','wm_clock_qr','wm_issue_qr',
-  '90 seconds','extensions.digest','allow_gps_replacement','wm.qr_verified_branch'])
-  assert.ok(code.includes(term),term);
- for(const term of ['FOR UPDATE','wm_qr_uses','同一個 QR','idempotent'])
-  assert.ok(replay.includes(term),term);
- const vendor=readFileSync(new URL('../vendor/qrcode.min.js',import.meta.url),'utf8');
- const license=readFileSync(new URL('../vendor/QR-CODE-LICENSE',import.meta.url),'utf8');
- assert.ok(vendor.length>10000);
- assert.match(license,/MIT License/);
- assert.match(src,/TABS\.qr/);
- assert.match(src,/wm_issue_qr/);
- assert.match(src,/wm_clock_qr/);
- assert.match(src,/\.\/vendor\/qrcode\.min\.js/);
+test('Attendance has one direct punch flow, retaining historical source labels',()=>{
+ assert.match(src,/function punch\(/);
+ assert.match(src,/function clockPunch\(/);
+ assert.match(src,/function wfPunchCoordinates\(/);
+ assert.doesNotMatch(src,/TABS\.qr|wm_issue_qr|wm_clock_qr|data-qr-action|qr_setting'/);
+ assert.match(src,/掃描門市 QR 碼/);
 });
 test('HR-RPT personal attendance report excludes breaks across Taiwan midnight',()=>{
  const start=src.indexOf('function attendanceRows(');
@@ -273,7 +263,7 @@ test('HR sidebar remains usable with expanded PRD sections on desktop and mobile
  assert.match(css,/@media \(max-width:760px\)\{[^}]*100dvh/);
  assert.match(src,/organizeWorkforceMenu/);
  for(const tab of ['overview','schedule','punch','requests','approvals','employees','reports',
-  'inbox','periods','anomalies','line','qr','settings']) {
+  'inbox','periods','anomalies','line','settings']) {
   assert.match(src,new RegExp("'"+tab+"'"));
  }
  assert.match(html,/<nav id="nav"/);

@@ -7,10 +7,7 @@ const root=process.cwd();
 if(path.basename(root)!=="workforce-management")throw Error("Run from workforce-management/");
 const out=path.join(root,"dist");
 await rm(out,{recursive:true,force:true});
-await mkdir(path.join(out,"vendor"),{recursive:true});
-await mkdir(path.join(out,"mini","vendor"),{recursive:true});
-await mkdir(path.join(out,"admin","vendor"),{recursive:true});
-await mkdir(path.join(out,"employee","vendor"),{recursive:true});
+for(const sub of ['admin','mini','employee'])await mkdir(path.join(out,sub),{recursive:true});
 const common=["app.js","swap-sync.js","style.css","brand.svg"];
 for(const file of ["index.html","style.css","brand.svg"])await copyFile(path.join(root,file),path.join(out,file));
 for(const file of common)await copyFile(path.join(root,file),path.join(out,"admin",file));
@@ -21,11 +18,6 @@ await copyFile(path.join(root,"mini","mini.css"),path.join(out,"mini","mini.css"
 for(const file of common)await copyFile(path.join(root,file),path.join(out,"employee",file));
 await copyFile(path.join(root,"employee","index.html"),path.join(out,"employee","index.html"));
 await copyFile(path.join(root,"mini","mini.css"),path.join(out,"employee","mini.css"));
-for(const sub of ["admin/","mini/","employee/"]){
-  for(const file of ["qrcode.min.js","QR-CODE-LICENSE"]){
-    await copyFile(path.join(root,"vendor",file),path.join(out,sub,"vendor",file));
-  }
-}
 const page=await readFile(path.join(out,"index.html"),"utf8");
 if(page.includes("id=\"appContent\"")||!page.includes("./style.css"))throw Error("Public site must be independent");
 const adminPage=await readFile(path.join(out,"admin","index.html"),"utf8");

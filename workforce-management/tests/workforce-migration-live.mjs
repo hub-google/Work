@@ -22,7 +22,7 @@ try{
    await p.goto(base+'admin/?view=trial');
    await p.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步',null,{timeout:45000});
    const tab=async id=>{await p.locator('#nav [data-tab="'+id+'"]').click();await p.locator('#appContent .panel, #appContent .org-surface').first().waitFor({state:'visible'});assert.equal(await p.getByText('請登入具備設定權限的企業帳號後使用此功能。',{exact:true}).count(),0);};
-   for(const id of ['overview','schedule','requests','employees','org','settings','anomalies','qr','line','periods','reports'])await tab(id);
+   for(const id of ['overview','schedule','requests','employees','org','settings','anomalies','line','periods','reports'])await tab(id);
    const download=async(selector,ext)=>{const button=p.locator(selector);await button.waitFor({state:'visible'});const [file]=await Promise.all([p.waitForEvent('download'),button.click()]);assert.ok(file.suggestedFilename().endsWith(ext));assert.equal(await file.failure(),null);};
    await download('[data-action="exportCsv"]','.csv');
    await p.locator('[data-extra="runAttendanceDetail"]').click();
@@ -31,7 +31,7 @@ try{
    await tab('settings');await p.locator('[data-action="gpsEdit"]').first().click();
    await p.locator('#wfGpsLocate').click();await p.waitForFunction(()=>document.querySelector('#latitude')?.value==='25.033'&&document.querySelector('#longitude')?.value==='121.5654');
    await p.locator('form[data-form="branch_gps"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});
-   await tab('qr');await p.locator('[data-qr-action="settings"]').click();await p.locator('#enabled').selectOption('true');await p.locator('form[data-form="qr_setting"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});
+   assert.equal(await p.locator('#nav [data-tab="qr"]').count(),0);
    await tab('anomalies');await p.locator('[data-extra="anomalyRule"]').click();await p.locator('form[data-form="attendance_rule"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});await p.locator('[data-extra="anomalyRule"]').click();await p.locator('#grace_minutes').fill('7');await p.locator('form[data-form="attendance_rule"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});assert.ok((await p.locator('#appContent').innerText()).includes('7 分鐘'));
    await tab('line');await p.locator('[data-trial-line="send"]').click();assert.ok((await p.locator('#appContent').innerText()).includes('本次模擬發送'));
    await tab('schedule');await p.locator('[data-wf-availability="cutoff"]').click();await p.locator('[name="p_cutoff_hours"]').fill('12');await p.locator('form[data-form="wf_availability_cutoff"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});assert.ok((await p.locator('#appContent').innerText()).includes('12 小時'));
@@ -56,7 +56,7 @@ try{
   try{
    await page.goto(base+'admin/?view=trial');await page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');
    await page.locator('#wfTrialSwitch').click();await page.waitForURL('**/employee/?view=trial');await page.getByText('立即打卡',{exact:true}).waitFor();
-   assert.equal(await page.locator('#overlay').isVisible(),false);assert.equal(await page.locator('#nav [data-tab="employees"]').isVisible(),false);
+   assert.equal(await page.locator('#overlay').isVisible(),false);assert.equal(await page.locator('#nav [data-tab="employees"]').isVisible(),false);assert.equal(await page.locator('#nav [data-tab="qr"]').count(),0);
    await page.getByText('立即打卡',{exact:true}).click();await page.locator('[data-action="clock"][data-kind="IN"]').click();await page.waitForFunction(()=>document.querySelector('#appContent')?.innerText.includes('上班未結束'));
    await page.locator('#nav [data-tab="requests"]').click();await page.locator('[data-action="newLeaveRequest"]').click();await page.locator('[name="reason"]').fill('員工試用驗收');await page.locator('form[data-form="request"] [type="submit"]').click();await page.locator('#overlay').waitFor({state:'hidden'});await page.getByText('員工試用驗收',{exact:true}).waitFor();
    await page.locator('#nav [data-tab="inbox"]').click();await page.getByText('本週班表已發布',{exact:true}).waitFor();await page.locator('[data-action="readNotice"]').first().click();await page.getByText('已讀',{exact:true}).waitFor();
