@@ -185,6 +185,13 @@ function wfTrialSeed(){
   templates:[['早班','09:00','18:00'],['中班','12:00','21:00'],['晚班','15:00','23:00']].map(([name,starts_local,ends_local])=>row({name,starts_local,ends_local,break_minutes:60})),
   scheduleRules:{effective_from,min_rest_minutes:660,max_shift_minutes:540,max_week_minutes:2400},attendanceRules:{grace_minutes:5,anomaly_sla_hours:48,quiet_from:'22:00',quiet_until:'08:00'},availabilityPolicy:{cutoff_hours:24},qrSettings:branches.map((b,i)=>row({branch_id:b.id,enabled:i===0,allow_gps_replacement:false})),memberBranches:[row({member_id:members[2].id,branch_id:branches[1].id,active_from:effective_from,active_until:null})],availability:[],closures:[],adjustments:[],attendanceCases:[],notifications:[],corrections:[],requestDocs:[],leaveBalances:{},requestStages:[],leaveCancellations:[],leaveAmendments:[],server_at:new Date().toISOString()};
 }
+function wfTrialPrepareEmployee(data){
+ if(data.employeeTrialSeeded)return data;
+ const me=data.members.find(m=>m.role==='employee'&&m.status==='active');
+ if(!me)return data;
+ data.notifications=[...(data.notifications||[]),{id:crypto.randomUUID(),tenant_id:DEMO_ID,recipient_member_id:me.id,title:'本週班表已發布',body:'請查看自己的班表及工作時間。',created_at:new Date().toISOString(),read_at:null},{id:crypto.randomUUID(),tenant_id:DEMO_ID,recipient_member_id:me.id,title:'歡迎使用工作怪獸',body:'你可以在這裡打卡、請假及查詢工時。',created_at:new Date().toISOString(),read_at:null}];
+ data.employeeTrialSeeded=true;wfTrialPersist(data);return data;
+}
 function wfTrialRead(){
  // Same-browser enterprise and employee trials read the same saved workspace.
  try{const saved=JSON.parse(localStorage.getItem(wfTrialKey)||'null');if(saved?.tenant?.id===DEMO_ID&&saved.members?.length&&saved.branches?.length){wfTrialMemory=saved;return structuredClone(saved);}}catch{}
@@ -233,7 +240,7 @@ function wfTrialSave(name,data,gpsConfig){
 }
 async function demo(action='snapshot',data={}){
  const d=wfTrialRead(),row=x=>({id:crypto.randomUUID(),tenant_id:DEMO_ID,...x}),now=new Date().toISOString();
- if(action==='snapshot'){wfTrialBalances(d);return d;}
+ if(action==='snapshot'){if(typeof wfIsEmployeeTrial==='function'&&wfIsEmployeeTrial())wfTrialPrepareEmployee(d);wfTrialBalances(d);return d;}
  const find=(key,id)=>{const x=d[key].find(r=>r.id===id);if(!x)throw Error('找不到所選示範資料');return x;};
  const add=(key,x)=>{const r=row(x);d[key].push(r);return r;};
  const upsert=(key,match,x)=>{const r=d[key].find(match);if(r){Object.assign(r,x);return r;}return add(key,x);};
@@ -2799,7 +2806,7 @@ $('overlay').addEventListener('change',e=>{
  if(e.target?.id==='source_shift_id'){
   const selected=(app.data?.shifts||[]).find(s=>s.id===e.target.value);
   const target=$('target_shift_id');if(!selected||!target)return;
-  target.innerHTML=(app.data?.shifts||[]).filter(s=>s.status==='published'&&s.member_id!==selected.member_id)
+  target.innerHTML=(app.data?.shifts||[]).filter(s=>s.status==='published'&&s.member_id!==selected.member_id&&(!wfIsEmployeeTrial()||taiDay(s.starts_at)>=today()))
     .map(s=>'<option value="'+esc(s.id)+'">'+personLabel(s.member_id)+' · '+taiDay(s.starts_at)+' '+taiTime(s.starts_at)+'</option>').join('');
  }
 });

@@ -59,6 +59,7 @@ try{
    assert.equal(await page.locator('#overlay').isVisible(),false);assert.equal(await page.locator('#nav [data-tab="employees"]').isVisible(),false);
    await page.getByText('立即打卡',{exact:true}).click();await page.locator('[data-action="clock"][data-kind="IN"]').click();await page.waitForFunction(()=>document.querySelector('#appContent')?.innerText.includes('上班未結束'));
    await page.locator('#nav [data-tab="requests"]').click();await page.locator('[data-action="newLeaveRequest"]').click();await page.locator('[name="reason"]').fill('員工試用驗收');await page.locator('form[data-form="request"] [type="submit"]').click();await page.locator('#overlay').waitFor({state:'hidden'});await page.getByText('員工試用驗收',{exact:true}).waitFor();
+   await page.locator('#nav [data-tab="inbox"]').click();await page.getByText('本週班表已發布',{exact:true}).waitFor();await page.locator('[data-action="readNotice"]').first().click();await page.getByText('已讀',{exact:true}).waitFor();
    await page.reload();await page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');await page.locator('#nav [data-tab="requests"]').click();await page.getByText('員工試用驗收',{exact:true}).waitFor();
    await page.locator('#wfTrialSwitch').click();await page.waitForURL('**/admin/?view=trial');await page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');assert.deepEqual(backend,[]);
   }finally{await ctx.close();}

@@ -122,7 +122,8 @@ test('Password recovery goes to the correct Work origin and never enables public
 });
 
 test('MINI uses the same Supabase tenancy, separate LINE context, no public demo by default',()=>{
- assert.match(client,/if\(wfMiniMode&&!app\.token\)\{app\.mode='real'/);
+ assert.match(client,/if\(wfMiniMode&&!app\.token&&!wfEmployeeTrial\)\{app\.mode='real'/);
+ assert.match(client,/const wfEmployeeTrial=wfEmployeeMode&&wfWebQuery\.get\('view'\)==='trial'/);
  assert.match(client,/app\.mode=wfMiniMode\?'real':'demo'/);
  assert.match(client,/wfMiniMode\?'':'<button class="btn" data-action="demoMode"/);
  assert.match(client,/channel_env:wfMiniMode&&!wfEmployeeMode\?wfMiniEnvironment:null/);
@@ -199,4 +200,13 @@ test('Trial setup is locally editable and location requires an explicit click',(
  assert.ok(app.includes('if(!active())return;'));
  assert.ok(app.includes('data-trial-line="send"'));
  assert.ok(app.includes("if(!btn||app.mode!=='demo'||app.tab!=='line')return"));
+});
+
+
+test('Employee trial requires explicit ordinary web entry and has a reciprocal trial link',()=>{
+ const admin=src('../admin/index.html'),employee=src('../employee/index.html');
+ assert.match(admin,/id="modePill"[^>]*>試用版<\/span><a[^>]*id="wfTrialSwitch" href="\.\.\/employee\/\?view=trial"/);
+ assert.match(employee,/id="modePill"[^>]*>試用版<\/span><a[^>]*id="wfTrialSwitch" href="\.\.\/admin\/\?view=trial"/);
+ assert.match(client,/if\(wfIsEmployeeTrial\(\)\)return 'employee'/);
+ assert.match(client,/function wfEmployeeTrialRender\(/);
 });
