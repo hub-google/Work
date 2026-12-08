@@ -60,6 +60,8 @@
 
 53. [`20261208052120_workforce_optional_break_punch.sql`](./migrations/20261208052120_workforce_optional_break_punch.sql) — 企業休息打卡選項，預設關閉，保留歷史紀錄。
 
+54. [`20261208052954_workforce_organization_schedule_scope.sql`](./migrations/20261208052954_workforce_organization_schedule_scope.sql) — 組織上下級及員工班表可見範圍。
+
 ## 已部署情況與重建注意事項
 
 - 前四份最初透過 Supabase `apply_migration` 套用，已在遠端遷移歷史中。
@@ -84,3 +86,5 @@
 - **2026-12-08 第 52 份驗證：** 已套用共用 Supabase。authenticated 與 anon 均不能執行 QR 打卡、發行或設定三個 RPC；authenticated 仍可執行 `wm_clock`，原有 GPS、本人打卡、歷史紀錄均保留。
 
 - **2026-12-08 第 53 份驗證：** 已套用共用 Supabase；QA 企業回滾交易驗證負責人可設定、一般員工及跨企業修改被拒絕、關閉時休息開始／結束被拒絕但上下班可打卡、開啟時兩種休息打卡可用。未保留測試打卡或設定資料。
+
+- **2026-12-08 第 54 份驗證：** 已套用共用 Supabase。隔離 QA 企業回滾測試通過所屬科、上級部、本人班表、禁止跨企業查詢／員工改設定、組織循環防護及不回傳班表備註；測試資料均回滾。
