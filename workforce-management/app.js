@@ -85,7 +85,7 @@ const TABS={
  approvals:['審核中心','主管審核請假、補卡與加班申請，紀錄不可重複核准。'],
  employees:['員工與分店','管理企業員工、部門分店與聘僱型態。'],
  reports:['工時報表','查詢員工出勤與假期額度，匯出 CSV。'],
- settings:['打卡設定','查看門市打卡的定位要求。']
+ settings:['打卡設定','設定企業的休息打卡及門市定位要求。']
 };
 const app={mode:'demo',token:null,user:null,tenantId:DEMO_ID,tenants:[],data:null,tab:'overview',date:today(),weeklyReportDate:dayAdd(today(),-6),focusMember:'',busy:false};
 const $=id=>document.getElementById(id);
@@ -267,7 +267,8 @@ async function demo(action='snapshot',data={}){
  case 'auto_draft':for(const x of data.assignments)add('shifts',{...x,status:'draft',updated_at:now});result={draft_count:data.assignments.length,published:false};break;
  case 'copy_week':{const start=Date.parse(data.week_start);for(const x of [...d.shifts].filter(x=>Date.parse(x.starts_at)>=start&&Date.parse(x.starts_at)<start+7*86400000&&x.status==='published')){const starts_at=new Date(Date.parse(x.starts_at)+7*86400000).toISOString(),ends_at=new Date(Date.parse(x.ends_at)+7*86400000).toISOString();if(!d.shifts.some(y=>y.member_id===x.member_id&&y.status!=='cancelled'&&Date.parse(y.starts_at)<Date.parse(ends_at)&&Date.parse(y.ends_at)>Date.parse(starts_at)))add('shifts',{member_id:x.member_id,branch_id:x.branch_id,starts_at,ends_at,status:'draft',notes:x.notes||'',updated_at:now});}break;}
  case 'availability':add('availability',{...data,available:data.available===true||data.available==='true',status:'approved'});break;
- case 'clock':add('punches',{member_id:data.member_id,kind:data.kind,punched_at:now,source:'admin_demo'});break;
+ case 'break_punch_rule':if(wfIsEmployeeTrial())throw Error('只有企業管理者可以設定休息打卡');d.attendanceRules={...d.attendanceRules,break_punch_enabled:data.enabled===true};break;
+ case 'clock':if(['BREAK_START','BREAK_END'].includes(data.kind)&&d.attendanceRules?.break_punch_enabled!==true)throw Error('企業尚未啟用休息打卡');add('punches',{member_id:data.member_id,kind:data.kind,punched_at:now,source:'admin_demo'});break;
  case 'request':add('requests',{...data,status:'pending',created_at:now});break;
  case 'swap_create':{const source=find('shifts',data.source_shift_id),target=find('shifts',data.target_shift_id);if(source.member_id===target.member_id||source.status!=='published'||target.status!=='published'||(wfIsEmployeeTrial()&&source.member_id!==getSelected()))throw Error('請選擇自己的班次及另一位員工班次');add('requests',{kind:'swap',member_id:source.member_id,target_member_id:target.member_id,source_shift_id:source.id,target_shift_id:target.id,starts_at:source.starts_at,ends_at:source.ends_at,status:'pending',reason:data.reason||'換班申請',created_at:now});break;}
  case 'decide':Object.assign(find('requests',data.id),{status:data.status,decision_note:data.note,decided_at:now});break;
@@ -360,6 +361,7 @@ async function action(name,data){
    const tenant_id=app.tenantId;
    if(name==='employee')result=await call('/rest/v1/wm_members','POST',{tenant_id,branch_id:data.branch_id,display_name:data.name,employee_code:data.code,role:data.role||'employee',employment_type:data.employment_type||'full_time'},app.token);
    else if(name==='branch')result=await call('/rest/v1/wm_branches','POST',{tenant_id,name:data.name},app.token);
+   else if(name==='break_punch_rule')result=await call('/rest/v1/rpc/wm_set_break_punch_enabled','POST',{p_tenant:tenant_id,p_enabled:data.enabled===true},app.token);
    else if(name==='shift')result=await call('/rest/v1/wm_shifts','POST',{tenant_id,member_id:data.member_id,branch_id:data.branch_id,starts_at:data.starts_at,ends_at:data.ends_at,status:data.status||'published',notes:data.notes||'',created_by:app.user.id},app.token);
    else if(name==='shift_status')result=await wfPatchSingleShiftStatus(data,tenant_id);
    else if(name==='request'&&data.kind==='overtime')result=await call('/rest/v1/rpc/wm_submit_overtime_request','POST',
@@ -534,13 +536,15 @@ async function wfRefreshLatestPunch(){
   if(node)node.innerHTML=wfReadPunchStateHtml(state);
  }
 }
+function wfBreakPunchEnabled(){return app.data?.attendanceRules?.break_punch_enabled===true;}
+function wfVisiblePunchKinds(){return wfBreakPunchEnabled()?['IN','OUT','BREAK_START','BREAK_END']:['IN','OUT'];}
 function punch(){
  const own=wfOwnPunchContext(),sel=app.mode==='demo'?getSelected():own?.member;
  const punches=(app.data.punches||[]).filter(x=>x.member_id===sel).sort((a,b)=>Date.parse(b.punched_at)-Date.parse(a.punched_at)).slice(0,40);
  heading();
  const history=table(['時間（台灣）','類型','來源'],punches.map(x=>tr([taiStamp(x.punched_at),esc(kind(x.kind)),esc(wfPunchSourceLabel(x.source))])));
  const disabled=app.mode==='real'&&(!own||navigator.onLine===false);
- const buttons=['IN','OUT','BREAK_START','BREAK_END'].map(k=>'<button type="button" data-action="clock" data-kind="'+k+'" class="btn '+(k==='IN'?'primary':'')+'" '+(disabled?'disabled':'')+'>'+esc(kind(k))+'打卡</button>').join('');
+ const buttons=wfVisiblePunchKinds().map(k=>'<button type="button" data-action="clock" data-kind="'+k+'" class="btn '+(k==='IN'?'primary':'')+'" '+(disabled?'disabled':'')+'>'+esc(kind(k))+'打卡</button>').join('');
  const identity=wfIsEmployeeTrial()?'<p>打卡員工：'+personLabel(sel)+'；所屬分店：'+esc(branch(person(sel)?.branch_id)?.name||'—')+'</p><p class="muted">試用打卡不需要真實定位，只記錄在此裝置。</p>':app.mode==='demo'?'<div class="notice warning">試用版可選擇示範員工體驗打卡；正式使用時只能為自己打卡。</div><div class="field"><label for="punchMember">員工</label><select id="punchMember">'+options(app.data.members,x=>x.display_name,sel)+'</select></div>':
   '<p>打卡員工：'+(own?personLabel(own.member):'未確認在職身分')+'；所屬分店：'+esc(own?branch(own.branch)?.name||'未設定':'—')+'</p>'+
   (navigator.onLine===false?'<p class="notice warning">目前沒有網路，請連線後確認最近一次打卡。</p>':'');
@@ -1274,6 +1278,7 @@ async function clockPunch(kindValue,{verifyOnly=false,closeExpired=false}={}){
  if(wfPendingPunch?.scope===scope)throw Error('上一次打卡仍在處理，請稍候');
  if(app.busy&&!verifyOnly)throw Error('上一個操作仍在處理中，請勿重複送出');
  if(!verifyOnly&&!wfPunchKinds.has(kindValue))throw Error('未選擇有效的打卡類型');
+ if(!verifyOnly&&!wfVisiblePunchKinds().includes(kindValue))throw Error('企業尚未啟用休息打卡');
  let context=null;
  if(signed){
   const own=wfOwnPunchContext();
@@ -1614,6 +1619,10 @@ const originalSettings=settings;
 settings=function(){
  originalSettings();
  const d=app.data||{};
+ const canSet=app.mode==='demo'&&!wfIsEmployeeTrial()||['owner','hr'].includes(role());
+ $('appContent').insertAdjacentHTML('beforeend',panel('企業打卡規則',
+  '<div class="field"><label for="wfBreakPunchEnabled"><input type="checkbox" id="wfBreakPunchEnabled" '+(wfBreakPunchEnabled()?'checked ':'')+(canSet?'':'disabled ')+'> 啟用休息開始／結束打卡</label></div><p class="muted">啟用後，員工才會看到兩個休息打卡按鈕。</p>',
+  canSet?'<button type="button" class="btn primary small" data-wf-save-break-punch>儲存設定</button>':''));
  const rows=(d.branches||[]).map(b=>tr([
   esc(b.name),b.gps_required?'必須定位':'不需定位',
   b.gps_required?esc(b.radius_m)+' 公尺':'—',esc(b.latitude!=null&&b.longitude!=null?Number(b.latitude).toFixed(5)+', '+Number(b.longitude).toFixed(5):'未設定'),manager()?'<button class="btn small" data-action="gpsEdit" data-id="'+esc(b.id)+'">設定</button>':''
@@ -1621,6 +1630,15 @@ settings=function(){
  $('appContent').insertAdjacentHTML('beforeend',
  panel('門市定位打卡設定',table(['門市','定位要求','允許距離','門市座標','操作'],rows),'<p class="muted">需要定位的門市，員工打卡時必須位於允許範圍內。</p>'));
 };
+document.addEventListener('click',async e=>{
+ const b=e.target.closest('[data-wf-save-break-punch]');if(!b||app.tab!=='settings')return;
+ if(!(app.mode==='demo'&&!wfIsEmployeeTrial()||['owner','hr'].includes(role())))return;
+ const input=$('wfBreakPunchEnabled');if(!input||b.disabled)return;
+ const enabled=input.checked;b.disabled=true;input.disabled=true;
+ try{await action('break_punch_rule',{enabled});}catch{}finally{if(b.isConnected){b.disabled=false;input.disabled=false;}}
+});
+window.addEventListener('storage',e=>{if(e.key===wfTrialKey&&app.mode==='demo'&&app.tab==='punch'&&!app.busy)void reload(true);});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&app.mode==='real'&&app.tab==='punch'&&app.token&&!app.busy)void reload(true);});
 const wfInboxPageSize=30;
 let wfUnreadInbox=null,wfInboxMark=null;
 function wfInboxScope(){
@@ -6505,7 +6523,7 @@ const wfAdminPanelTitles={
  anomalies:new Set(['企業異常判定設定']),
  line:new Set(['LINE 通知中心'])
 };
-const wfLineConfigurationPanels=new Set(['班型範本','門市最低人力需求','企業排班休息與工時規則','假別政策與生效版本','企業異常判定設定','LINE 通知中心']);
+const wfLineConfigurationPanels=new Set(['企業打卡規則','班型範本','門市最低人力需求','企業排班休息與工時規則','假別政策與生效版本','企業異常判定設定','LINE 通知中心']);
 const wfAdminNames={overview:'企業管理總覽',schedule:'排班設定',requests:'假別設定',anomalies:'出勤異常規則',line:'LINE 通知管理'};
 const wfLineNames={overview:'工作總覽',schedule:'班表',punch:'出勤打卡',requests:'差勤申請',approvals:'審核中心',inbox:'通知',line:'LINE 帳號綁定',reports:'工時紀錄',anomalies:'出勤異常'};
 function wfSurfaceMenu(){
