@@ -50,7 +50,7 @@ jobs:
               print(path.name, hashlib.sha256(image).hexdigest(),len(image))
           PY
       - name: 核心程式驗證
-        run: node --test workforce-management/tests/workforce-prd.test.mjs workforce-management/tests/workforce-auth-session.test.mjs workforce-management/tests/workforce-mini-app.test.mjs
+        run: node --test workforce-management/tests/workforce-prd.test.mjs workforce-management/tests/workforce-auth-session.test.mjs workforce-management/tests/workforce-mini-app.test.mjs workforce-management/tests/workforce-line-monitor.test.mjs
       - uses: actions/upload-pages-artifact@v3
         with:
           path: workforce-management/dist
@@ -88,10 +88,19 @@ jobs:
         run: |
           npm install --no-save --no-package-lock playwright
           npx playwright install --with-deps chromium
+          node --test workforce-management/tests/workforce-mini-live.test.mjs
+          node workforce-management/tests/workforce-line-rpc-browser.mjs
           node workforce-management/tests/workforce-migration-live.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: 工作怪獸-真實驗收
           path: workforce-management/migration-artifacts/
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 工作怪獸-LINE-SQL-實際登入截圖
+          path: workforce-management/line-rpc-artifacts/
           if-no-files-found: warn

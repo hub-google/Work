@@ -19,3 +19,11 @@
 
 - [最後一次線上驗收](https://github.com/hub-google/Work/actions/runs/47761678089)：新網站與 MINI 網頁均 HTTP 200，舊兩個網址均 HTTP 404，真實 Supabase / LINE gateway API 7/7 通過；一次性檢查 workflow 已移除。
 - 新 repo 的四個管理 Secrets 實際未配置（SUPABASE_ACCESS_TOKEN 與三個 WORK_LINE_MESSAGING_*）。網站發布、既有 DB 存取及既有 LINE gateway 不需要它們；未聲稱管理 Secrets 已搬移。不得把私密憑證寫進 Git。
+
+## 2026-12-08：LINE Edge 退場
+
+- 前端改用 `wm_line_config`／`wm_line_action` SQL RPC；保留企業登入、帳號綁定、三個 MINI 環境、LINE OA 選單與通知。
+- LINE OA 金鑰已由既有後端一次性轉移至 Supabase Vault，並以 LINE 官方 bot/info 驗證專案身分。未寫入 Repo。原五分鐘 Edge 排程已停止。通知入列才啟動暫時性 pg_cron worker，使用 pg_net 非同步發送、HTTP 回執、相同 retry key、最多三次，空佇列自動停止。
+- SQL 實測：成員狀態查詢、員工不能 flush、跨企業拒絕、偽造 LINE ID Token 拒絕；匿名不能執行 action，authenticated 不能讀取 Vault token 或直接執行 worker。
+- 真實瀏覽器驗收：獨立 [LINE SQL RPC 截圖 workflow](.github/workflows/workforce-line-rpc-acceptance.yml)，使用固定隔離 QA 企業的真實登入帳號，企業桌機與員工手機截圖、RPC 請求驗證、禁止 Edge 呼叫。正式 Pages workflow 也會執行同一驗收。不能用試用資料或截圖代替手機 LINE 實機綁定與通知接收測試。
+- 舊 Edge 部署 workflow 已取消部署功能，僅保留一次性刪除入口，需正式頁面截圖驗收成功及 Work 專用 Supabase 管理憑證；沒有憑證時不能宣稱已從 Supabase 刪除。

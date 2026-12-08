@@ -30,7 +30,7 @@ LINE Console 的 Review 和 Published 設定是否立即生效，依認證狀態
 ## 系統已完成的部分
 
 1. LINE 前端 SDK 使用每個環境對應的 LIFF ID，`/workforce/` 不會初始化 MINI App。
-2. Supabase `wm-line` Edge Function 以 LINE 官方 Verify ID Token 端點驗證 JWT audience、有效期限與使用者 LINE 身分，僅允許已登入且在職的企業成員綁定。
+2. Supabase SQL RPC `wm_line_action` 以 LINE 官方 Verify ID Token 端點驗證 JWT audience、有效期限與使用者 LINE 身分，僅允許已登入且在職的企業成員綁定。
 3. 保留既有平台 OA 通知，若新的 LINE 身分和舊綁定不一致，不靜默覆蓋。
 4. 公開的 Channel ID、LIFF ID 已寫入專用程式與後端；**不必額外提供 Channel Secret 或 Access Token**。
 5. GitHub Actions 分別發布 `/workforce/` 與 `/workforce-mini/`，保留其他 LINE 產品的部署目錄不動。
@@ -49,7 +49,7 @@ LINE Console 的 Review 和 Published 設定是否立即生效，依認證狀態
 
 - LINE Console 每個環境 Endpoint 改為 **獨立的** `/workforce-mini/`，並確認 `openid` scope。
 - LINE 手機端真實身分綁定、GPS、企業全流程 E2E 驗收。
-- LINE MINI App 認證及 MINI App Service Messages 審核。原本 `wm-line` 平台 OA 推播**不是**免費 MINI App 服務通知，不會自動切換。
+- LINE MINI App 認證及 MINI App Service Messages 審核。工作怪獸 SQL 平台 OA 推播**不是**免費 MINI App 服務通知，不會自動切換。
 
 官方參考：[LINE MINI App Console Guide](https://developers.line.biz/en/docs/line-mini-app/discover/console-guide/)｜[LINE MINI App Getting started](https://developers.line.biz/en/docs/line-mini-app/develop/develop-overview/)。
 

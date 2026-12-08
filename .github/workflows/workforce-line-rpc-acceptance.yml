@@ -1,0 +1,40 @@
+name: 工作怪獸｜LINE SQL RPC 真實驗收截圖
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'workforce-management/tests/workforce-line-rpc-browser.mjs'
+      - '.github/workflows/workforce-line-rpc-acceptance.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: SQL RPC 及前端單元測試
+        run: |
+          node --check workforce-management/app.js
+          node --test workforce-management/tests/workforce-line-monitor.test.mjs workforce-management/tests/workforce-mini-app.test.mjs workforce-management/tests/workforce-mini-live.test.mjs
+      - name: 安裝 Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+      - name: 真實資料庫及本次版本 Chromium 驗收
+        run: |
+          mkdir -p /tmp/work-line-test
+          ln -s "$GITHUB_WORKSPACE/workforce-management" /tmp/work-line-test/Work
+          python3 -m http.server 4173 --bind 127.0.0.1 --directory /tmp/work-line-test >/tmp/work-line-http.log 2>&1 &
+          for i in $(seq 1 15); do curl -fsS http://127.0.0.1:4173/Work/ >/dev/null && break; sleep 1; done
+          WORK_TEST_BASE=http://127.0.0.1:4173/Work/ node workforce-management/tests/workforce-line-rpc-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: LINE-SQL-真實登入與截圖
+          path: workforce-management/line-rpc-artifacts/
+          if-no-files-found: warn

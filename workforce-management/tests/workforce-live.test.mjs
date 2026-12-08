@@ -67,8 +67,8 @@ test('live schedule and cross-store demo APIs are reachable',async()=>{
  assert.equal(typeof schedule,'object');assert.ok(Array.isArray(stores));
 });
 test('live LINE Workforce backend configuration returns no private token',async()=>{
- const r=await liveFetch(url+'/functions/v1/wm-line',{
-  headers:{apikey:key},signal:AbortSignal.timeout(13000)});
+ const r=await liveFetch(url+'/rest/v1/rpc/wm_line_config',{
+  method:'POST',body:'{}',headers:{apikey:key,'Content-Type':'application/json'},signal:AbortSignal.timeout(13000)});
  const body=await r.text();
  assert.equal(r.status,200,body.slice(0,300));
  const data=JSON.parse(body);

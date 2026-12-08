@@ -1,39 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-
-// Public-only health verification. Never submits real employee data or credentials.
-// This test runs in GitHub Actions, where outbound HTTPS is available.
-const URL='https://unapiwajmgqqtdkixaab.supabase.co/functions/v1/wm-line';
-const ORIGIN='https://hub-google.github.io';
-const expected={
-  developing:'2012649404-nz3TBQdG',
-  review:'2012649405-ADWLM7h9',
-  published:'2012649406-KzlLEZT6',
-};
-const headers={Origin:ORIGIN};
-
-test('Deployed WF LINE gateway advertises all three MINI channels, without exposing secrets',async()=>{
- const response=await fetch(URL,{headers,signal:AbortSignal.timeout(15000)});
- assert.equal(response.status,200,'Gateway GET should be available to the static MINI App');
- assert.equal(response.headers.get('access-control-allow-origin'),ORIGIN);
- const data=await response.json();
- assert.equal(data.miniConfigured,true);
- for(const [environment,liffId] of Object.entries(expected)){
-  assert.equal(data.miniEnvironments?.[environment]?.configured,true,environment);
-  assert.equal(data.miniEnvironments?.[environment]?.liffId,liffId,environment);
- }
- assert.ok(!('token' in data)&&!('channelSecret' in data),'Public configuration must not disclose secrets');
+import {readFileSync} from 'node:fs';
+const source=readFileSync(new URL('../app.js',import.meta.url),'utf8');
+const url=source.match(/const API='([^']+)'/)?.[1];
+const key=source.match(/const KEY='([^']+)'/)?.[1];
+const headers={apikey:key,'Content-Type':'application/json'};
+const expected={developing:'2012649404-nz3TBQdG',review:'2012649405-ADWLM7h9',published:'2012649406-KzlLEZT6'};
+test('SQL configuration advertises three MINI channels without exposing secrets',async()=>{
+ const r=await fetch(url+'/rest/v1/rpc/wm_line_config',{method:'POST',headers,body:'{}',signal:AbortSignal.timeout(15000)});
+ assert.equal(r.status,200);const data=await r.json();assert.equal(data.miniConfigured,true);assert.equal(data.messagingConfigured,true);
+ for(const [env,id] of Object.entries(expected)){assert.equal(data.miniEnvironments[env].configured,true);assert.equal(data.miniEnvironments[env].liffId,id);}
+ assert.ok(!('token' in data)&&!('channelSecret' in data));
 });
-
-test('Gateway rejects anonymous attempts to bind an employee LINE account',async()=>{
- const response=await fetch(URL,{
-  method:'POST',
-  headers:{...headers,'Content-Type':'application/json'},
-  body:JSON.stringify({action:'bind',tenant_id:'00000000-0000-0000-0000-000000000000',
-   channel_type:'mini',channel_env:'developing',id_token:'fake'}),
-  signal:AbortSignal.timeout(15000),
- });
- assert.equal(response.status,401,'Employee bindings require a Supabase JWT');
- const result=await response.json();
- assert.equal(result.error,'AUTH_REQUIRED');
+test('Anonymous binding is rejected by the SQL gateway',async()=>{
+ const r=await fetch(url+'/rest/v1/rpc/wm_line_action',{method:'POST',headers,body:JSON.stringify({p_input:{action:'bind',tenant_id:'00000000-0000-0000-0000-000000000000',id_token:'fake'}}),signal:AbortSignal.timeout(15000)});
+ assert.ok([401,403].includes(r.status),'Anonymous action must be forbidden');
 });

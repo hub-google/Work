@@ -107,3 +107,6 @@
 - [`20261208063214_workforce_org_member_read_grants.sql`](./migrations/20261208063214_workforce_org_member_read_grants.sql)：正式帳號會員查詢補齊四個組織欄位的 SELECT 權限，保留 RLS 及薪資欄位保護。
 
 - **2026-12-08 進階組織 QA：** 已套用兼任、分類簽核、代理、歷史、有效日期及匯入預覽相關遷移。隔離 QA 回滾測試確認兼任範圍、代理撤銷、跨企業匯出拒絕、預覽無寫入、異動計畫生效及歷史資料不變；排班權限遷移另驗證關閉排班權仍可簽核，新增／發布／刪除／改期均拒絕，反向權限亦通過。所有測試資料回滾。
+
+65. [20261208071808_workforce_line_sql_gateway.sql](./migrations/20261208071808_workforce_line_sql_gateway.sql) — LINE SQL gateway、Vault、事件驅動 pg_net 佇列。
+66. [20261208072127_workforce_line_retire_edge_dispatch.sql](./migrations/20261208072127_workforce_line_retire_edge_dispatch.sql) — 停止原五分鐘 Edge 排程與舊 claim/ack 授權。新環境需安全設定工作怪獸專用 Vault secret，再由可信資料庫管理員執行 `wm_private.wm_line_activate()`。

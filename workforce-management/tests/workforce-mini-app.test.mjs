@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const src=url=>readFileSync(new URL(url,import.meta.url),'utf8');
 const client=src('../app.js');
-const edge=src('../supabase/functions/wm-line/index.ts');
+const sql=src('../supabase/migrations/20261208071808_workforce_line_sql_gateway.sql');
 const website=src('../index.html');
 const mini=src('../mini/index.html');
 const miniCss=src('../mini/mini.css');
@@ -132,18 +132,19 @@ test('MINI uses the same Supabase tenancy, separate LINE context, no public demo
 });
 test('Each environment uses correct LIFF ID with server-side LINE audience verification',()=>{
  for(const [env,id] of [['developing','2012649404-nz3TBQdG'],['review','2012649405-ADWLM7h9'],['published','2012649406-KzlLEZT6']]){
-  assert.ok(edge.includes(env+':{channelId:"'+id.split('-')[0]+'",liffId:"'+id+'"}'));
+  assert.ok(sql.includes("'"+env+"'")&&sql.includes("'"+id+"'"));
   assert.ok(setup.includes(id));
  }
- for(const expression of [/type==="mini"\?miniChannel\(env\)\.channelId:LINE_LOGIN_ID/,/client_id:channelId/,/line\.aud!==channelId/,/const actor=await getUser\(req\)/,/const m=await member\(tenant,actor\)/,/LINE_ACCOUNT_MISMATCH_UNBIND_FIRST/])assert.match(edge,expression);
+ for(const expression of [/client_id',p_channel/,/v->>'aud' is distinct from p_channel/,/auth\.uid\(\)/,/LINE_ACCOUNT_MISMATCH_UNBIND_FIRST/])assert.match(sql,expression);
+ assert.doesNotMatch(client,/\/functions\/v1\/wm-line/);
  assert.match(client,/if\(!Object\.hasOwn\(wfMiniEnvironmentNames,wfMiniEnvironment\)\)throw/);
 });
 test('Original authorization and GPS are preserved, with no fake LINE user injection',()=>{
  assert.match(client,/if\(app\.mode!=='real'\|\|!app\.token\)throw Error\('請先登入企業帳號'\)/);
  assert.match(client,/wm_clock/);
  assert.match(client,/getCurrentPosition/);
- assert.match(edge,/NO_ACTIVE_MEMBERSHIP/);
- assert.match(edge,/DEMO_NOT_ELIGIBLE_FOR_LINE/);
+ assert.match(sql,/NO_ACTIVE_MEMBERSHIP/);
+ assert.match(sql,/not is_demo/);
  assert.doesNotMatch(client,/line_sub\s*:\s*liff\.getProfile/);
  assert.match(setup,/不免除定位授權/);
 });
@@ -160,9 +161,9 @@ test('Public marketing, enterprise administration and LINE are separate surfaces
 });
 
 test('Role menus only link to a verified member and do not grant permission',()=>{
- assert.match(edge,/if\(action==="sync_menu"\)/);
- assert.match(edge,/links\[0\]\.line_sub!==verified\.sub\|\|links\[0\]\.user_id!==actor/);
- assert.match(edge,/syncMemberMenu\(verified\.sub,m\.role\)/);
+ assert.match(sql,/action='sync_menu'/);
+ assert.match(sql,/l\.line_sub is distinct from sub/);
+ assert.match(sql,/wm_private\.wm_line_menu\(sub,m\.role,false\)/);
  assert.match(client,/function wfSyncMiniMenu/);
  assert.match(client,/miniRequestedSection==='swap'/);
 });

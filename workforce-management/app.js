@@ -4465,19 +4465,19 @@ app.lineState=null;
 app.lineConfig=null;
 app.lineDelivery=null;
 async function lineEndpoint(data=null,retry=true){
- const headers={apikey:KEY};
- if(data)headers['Content-Type']='application/json';
- if(app.mode==='real'&&app.token)headers.Authorization='Bearer '+app.token;
- const initialToken=app.mode==='real'?app.token:null,generation=wfAuthGeneration;
- const res=await fetch(API+'/functions/v1/wm-line',{
-  method:data?'POST':'GET',headers,body:data?JSON.stringify(data):undefined,cache:'no-store'});
+ const headers={apikey:KEY,'Content-Type':'application/json'};
+ const initialToken=data&&app.mode==='real'?app.token:null,generation=wfAuthGeneration;
+ if(data&&!initialToken)throw Error('請先登入企業帳號');
+ if(initialToken)headers.Authorization='Bearer '+initialToken;
+ const res=await fetch(API+'/rest/v1/rpc/'+(data?'wm_line_action':'wm_line_config'),{
+  method:'POST',headers,body:JSON.stringify(data?{p_input:data}:{}),cache:'no-store'});
  if(res.status===401&&retry&&initialToken){
   if(generation!==wfAuthGeneration)throw Error('登入身分已變更，請重新操作');
   if(initialToken===app.token)await renewSession();
   return lineEndpoint(data,false);
  }
  const result=await res.json().catch(()=>({error:'LINE_RESPONSE_INVALID'}));
- if(!res.ok)throw Error(result.error||'LINE 服務發生問題 ('+res.status+')');
+ if(!res.ok)throw Error(result.message||result.error||'LINE 服務發生問題 ('+res.status+')');
  return result;
 }
 async function refreshLineStatus(){
@@ -4487,13 +4487,13 @@ async function refreshLineStatus(){
  const tenant=app.tenantId,generation=wfAuthGeneration;
  try{
   const authorized=['owner','hr'].includes(role());
-  const [config,linked,delivery]=await Promise.all([
-   lineEndpoint(),lineEndpoint({action:'status',tenant_id:tenant}),
+  const [linked,delivery]=await Promise.all([
+   lineEndpoint({action:'status',tenant_id:tenant}),
    authorized?call('/rest/v1/rpc/wm_line_delivery_status','POST',
     {p_tenant:tenant},app.token).catch(error=>({error:error.message})):Promise.resolve(null)
   ]);
   if(tenant!==app.tenantId||generation!==wfAuthGeneration)return;
-  app.lineConfig=config;app.lineState=linked;app.lineDelivery=delivery;
+  app.lineConfig=linked;app.lineState=linked;app.lineDelivery=delivery;
   if(app.tab==='line')render();
  }catch(error){
   if(tenant!==app.tenantId||generation!==wfAuthGeneration)return;
@@ -4538,7 +4538,7 @@ render=function(){
      '<div class="bar-row"><span>已交由 LINE 發送</span><strong>'+esc(delivery.sent)+'</strong></div>'+
      '<div class="bar-row"><span>未發送</span><strong>'+esc(delivery.skipped)+'</strong></div>':
      '<div class="notice">正在讀取通知發送統計…</div>')+
-   '<button class="btn" data-line="flush">發送待處理 LINE 通知（最多 5 筆）</button>':'';
+   '<button class="btn" data-line="flush">要求處理待發 LINE 通知</button>':'';
  $('appContent').innerHTML=
   panel('我的 LINE 帳號綁定',linkInfo)+
   panel('LINE 通知中心',
@@ -4641,7 +4641,8 @@ document.addEventListener('click',async e=>{
   else if(b.dataset.line==='flush'){
    if(!['owner','hr'].includes(role()))throw Error('只有企業負責人與人資可發送');
    const result=await lineEndpoint({action:'flush',tenant_id:app.tenantId,limit:5});
-   banner('已處理 '+result.processed+' 筆通知；LINE 接口接受 '+result.sent+' 筆，失敗 '+result.failed+' 筆');
+   if(!result.queued)throw Error('通知處理未受理');
+   banner('已要求處理待發通知，發送結果請以通知統計為準');
    await refreshLineStatus();
   }
  }catch(error){banner(error.message,true);}

@@ -16,9 +16,9 @@ function harness({roleValue='owner',expiredOnce=false}={}){
   requests.push({url,opts});
   if(expiredOnce&&opts.headers.Authorization==='Bearer old-jwt')
    return {status:401,ok:false,json:async()=>({error:'AUTH_REQUIRED'})};
-  return {status:200,ok:true,json:async()=>opts.method==='GET'?
+  return {status:200,ok:true,json:async()=>url.endsWith('/wm_line_config')?
    {miniEnvironments:{published:{configured:true}},messagingConfigured:true}:
-   {linked:true,verifiedAt:'2026-11-17'}};
+   {linked:true,verifiedAt:'2026-11-17',miniEnvironments:{published:{configured:true}},messagingConfigured:true}};
  };
  const renew=async()=>{refreshes++;app.token='current-jwt';return app.token;};
  const call=async(path,method,body,token)=>{
@@ -69,4 +69,12 @@ test('LINE binding status ignores results for an obsolete tenant',async()=>{
  assert.equal(h.metricsCalls,1);
  assert.equal(h.app.lineState,null);
  assert.equal(h.app.lineConfig,null);
+});
+
+test('LINE status is one SQL RPC and never calls an Edge Function',async()=>{
+ const h=harness();await h.api.refreshLineStatus();
+ assert.equal(h.requests.length,1);
+ assert.equal(h.requests[0].url,'https://supabase.example/rest/v1/rpc/wm_line_action');
+ assert.deepEqual(JSON.parse(h.requests[0].opts.body),{p_input:{action:'status',tenant_id:'tenant-one'}});
+ assert.equal(h.app.lineConfig.messagingConfigured,true);
 });
