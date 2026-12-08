@@ -1,5 +1,9 @@
 name: 工作怪獸｜一次性移除舊 LINE Edge
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/workforce-backend-deploy.yml'
   workflow_dispatch:
     inputs:
       confirmation:
@@ -10,7 +14,7 @@ permissions:
   contents: read
 jobs:
   retire:
-    if: ${{ github.ref == 'refs/heads/main' && inputs.confirmation == 'RETIRED' }}
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.confirmation == 'RETIRED') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
