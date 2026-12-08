@@ -5087,6 +5087,7 @@ async function runAttendanceDetail(){
  const expected=wfAttendanceDetailGeneration+1;
  try{return await wfRunAttendanceQuery();}
  catch(error){
+  if(wfAdminMode&&(expected!==wfAttendanceDetailGeneration||app.tab!=='reports'))return;
   if(expected===wfAttendanceDetailGeneration&&app.tab==='reports'){
    const status=$('detailResultStatus');
    if(status)status.textContent='查詢失敗。未顯示或匯出舊資料，請重試。';
@@ -5253,6 +5254,7 @@ reports=function(){
   '<select id="detailLeaveKind">'+wfReportLeaveOptions(saved?.to,saved?.leaveKind)+'</select>'+
   (app.mode==='real'&&wfAdminMode?'<span class="muted">選項名稱依查詢迄日；明細沿用假單原版本。</span>':'')+'</div></div>'+
   '<div class="flex"><button class="btn primary" data-extra="runAttendanceDetail">查詢出勤明細</button>'+
+  (wfAdminMode&&app.mode==='real'&&['owner','hr'].includes(role())?'<button type="button" class="btn" data-extra="resetAttendanceDetail">重設篩選條件</button>':'')+
   '<button class="btn" data-extra="exportAttendanceDetail" '+(!d?'disabled':'')+'>下載明細 CSV</button>'+
   '<button class="btn" data-extra="exportAttendanceXlsx" '+(!d?'disabled':'')+'>下載明細 Excel (.xlsx)</button></div>';
  const tableRows=rows.map(r=>tr(wfDetailValues(r,d.mode).map(x=>x==null?'—':esc(x))));
@@ -5290,6 +5292,14 @@ document.addEventListener('click',async e=>{
  const b=e.target.closest('[data-extra]');if(!b||b.disabled)return;
  try{
   if(b.dataset.extra==='runAttendanceDetail'){b.disabled=true;await runAttendanceDetail();}
+  else if(b.dataset.extra==='resetAttendanceDetail'&&app.tab==='reports'&&wfAdminMode&&app.mode==='real'&&['owner','hr'].includes(role())){
+   app.attendanceDetailDraft=null;
+   wfInvalidateAttendanceDetail();
+   app.attendanceDetail=null;
+   render();
+   $('detailResultStatus').textContent='已重設篩選。請重新查詢，再查看或下載明細。';
+   document.querySelector('[data-extra="resetAttendanceDetail"]')?.focus();
+  }
   else if(b.dataset.extra==='exportAttendanceDetail')reportDownload();
   else if(b.dataset.extra==='exportAttendanceXlsx')wfReportDetailExport('xlsx');
  }catch(error){banner(error.message,true);}

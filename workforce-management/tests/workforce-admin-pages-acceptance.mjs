@@ -387,6 +387,13 @@ export async function runAdminFeatureAcceptance({browser,account,company,foreign
    assert.equal(await p.locator('[data-extra="exportAttendanceXlsx"]').isDisabled(),true);
    const panel=p.locator('#appContent .panel').filter({has:p.getByRole('heading',{name:'出勤明細',exact:true})});
    await shot('34-admin-report-filter-navigation',{target:panel,mask:[panel.locator('#detailBranch'),panel.locator('#detailDepartment'),panel.locator('#detailMember'),panel.locator('#detailJobTitle')]});
+   await p.getByRole('button',{name:'重設篩選條件'}).click();
+   assert.equal(await p.locator('#detailMode').inputValue(),'punch');
+   assert.equal(await p.locator('#detailTo').inputValue(),dateShift(0));
+   assert.equal(await p.locator('[data-extra="exportAttendanceDetail"]').isDisabled(),true);
+   assert.equal(await p.locator('[data-extra="exportAttendanceXlsx"]').isDisabled(),true);
+   await p.locator('#detailResultStatus').getByText(/已重設篩選/).waitFor();
+   await shot('35-admin-report-filter-reset',{target:panel,mask:[panel.locator('#detailBranch'),panel.locator('#detailDepartment'),panel.locator('#detailMember'),panel.locator('#detailJobTitle')]});
   });
   await check('企業異常規則：查看設定不讀取員工異常明細（唯讀）',async()=>{
    await nav(p,'anomalies');

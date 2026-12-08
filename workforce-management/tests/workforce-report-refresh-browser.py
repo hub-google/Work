@@ -18,6 +18,8 @@ class ReportFixture(admin.AdminLeaveFixture):
         super().__init__()
         self.show_custom = True
         self.leave_reads = 0
+        self.hold_leave = False
+        self.held = []
         for i, leave_kind in enumerate((CUSTOM, "annual")):
             self.requests.append(dict(id=base.uid(114 + i), tenant_id=base.T, member_id=base.MEMBERS["employee"]["id"],
                 kind="leave", status="approved", leave_kind=leave_kind, leave_policy_id=base.uid(104 + i),
@@ -34,6 +36,9 @@ class ReportFixture(admin.AdminLeaveFixture):
         url = urlparse(route.request.url)
         if url.path == "/rest/v1/wm_requests" and parse_qs(url.query).get("kind") == ["eq.leave"]:
             self.leave_reads += 1
+            if self.hold_leave:
+                self.held.append(route)
+                return
         return super()._route(route)
 
 
@@ -88,6 +93,19 @@ def check(browser, role, width):
         page.wait_for_function("document.querySelector('#connectionLabel')?.textContent.includes('資料已同步')")
         assert leave.input_value() == "annual" and export.is_disabled()
         assert rows.get_by_text("特休", exact=True).count() == 0
+        f.hold_leave = True
+        with page.expect_request(lambda r: "kind=eq.leave" in r.url):
+            query.click()
+        reset = page.get_by_role("button", name="重設篩選條件")
+        reset.click()
+        assert mode.input_value() == "punch" and export.is_disabled()
+        assert page.locator("#detailResultStatus").inner_text().startswith("已重設篩選")
+        for request in f.held:
+            with page.expect_response(lambda r: "kind=eq.leave" in r.url):
+                request.fulfill(headers=f.headers, json=[])
+        assert rows.get_by_text("特休", exact=True).count() == 0 and export.is_disabled()
+        assert page.locator("#detailResultStatus").inner_text().startswith("已重設篩選")
+        f.hold_leave = False
         assert not f.errors and not f.writes, (f.errors, f.writes)
         print("PASS: RPT-03", role, width, "px; stale CSV revoked, unavailable leave filter unbroadened, explicit requery works")
 
