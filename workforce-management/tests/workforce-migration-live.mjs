@@ -10,6 +10,20 @@ const results=[];
 const browser=await chromium.launch({headless:true});
 async function check(name,fn){try{await fn();results.push({name,status:'PASS'});}catch(e){results.push({name,status:'FAIL',error:String(e.message).slice(0,400)});throw e;}}
 async function snap(page,name){await page.screenshot({path:new URL(name+'.png',out).pathname,fullPage:true,animations:'disabled'});}
+async function waitForFixedRoleSync(page,form){
+ const http={auth:{},rest:{}},transport={auth:0,rest:0};
+ const group=url=>{try{const p=new URL(url).pathname;return p==='/auth/v1/token'?'auth':p.startsWith('/rest/v1/')?'rest':null;}catch{return null;}};
+ const onResponse=r=>{const k=group(r.url());if(k){const s=r.status();http[k][s]=(http[k][s]||0)+1;}};
+ const onFailed=r=>{const k=group(r.url());if(k)transport[k]++;};
+ try{
+  page.on('response',onResponse);page.on('requestfailed',onFailed);
+  await form.locator('#authSubmit').click();
+  await page.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步'&&document.querySelector('#modePill')?.classList.contains('real-pill'),null,{timeout:45000});
+ }catch(cause){
+  const ui=await page.evaluate(()=>({synced:document.querySelector('#connectionLabel')?.textContent==='資料已同步',realMode:!!document.querySelector('#modePill')?.classList.contains('real-pill'),authForm:!!document.querySelector('#overlay form[data-form="auth"]')})).catch(()=>null);
+  throw new Error('固定角色登入未完成同步 '+JSON.stringify({http,transport,ui}),{cause});
+ }finally{page.off('response',onResponse);page.off('requestfailed',onFailed);}
+}
 
 // Screenshot every accessible navigation page, not merely a representative tab.
 // Desktop uses the active sidebar; mobile uses the compact top label when the menu is closed.
@@ -303,7 +317,7 @@ try{
  await check('註冊入口',async()=>{await p.goto(base+'admin/?view=register');await p.locator('#registerTab').waitFor({state:'visible'});assert.equal(await p.locator('#registerTab').getAttribute('aria-pressed'),'true');await snap(p,'03-register');});
  await p.close();
  for(const [id,company] of [['owner',ORG_QA_COMPANY],['manager',ORG_QA_COMPANY],['staffA',ORG_QA_COMPANY],['external',ORG_QA_COMPANY_B]]){
-  await check('固定角色登入 '+id,async()=>{const u=ORG_QA_USERS.find(x=>x.id===id);const ctx=await browser.newContext({viewport:id==='staffA'?{width:390,height:844}:{width:1440,height:900}});const p=await ctx.newPage();try{await p.goto(base+'admin/?view=login');const form=p.locator('#overlay form[data-form="auth"]');await form.locator('[name="email"]').fill(u.email);await form.locator('[name="password"]').fill(u.password);await form.locator('#authSubmit').click();await p.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步'&&document.querySelector('#modePill')?.classList.contains('real-pill'),null,{timeout:45000});const names=await p.locator('#tenantPicker option').allTextContents();assert.ok(names.includes(company),'Expected isolated QA company');assert.ok(!names.includes(company===ORG_QA_COMPANY?ORG_QA_COMPANY_B:ORG_QA_COMPANY),'Cross-tenant data exposed');if(id==='staffA'||id==='external'){const role=await p.locator('#wfIdentity').textContent();if(role.includes('一般員工')){assert.equal(await p.locator('#pageTitle').textContent(),'員工請使用工作入口');assert.equal(await p.locator('#nav button:visible').count(),0);}}await snap(p,'04-'+id);if(id==='owner')await auditWorkspace(p,'admin-owner-desktop');await p.locator('#authBtn').click();}finally{await ctx.close();}});
+  await check('固定角色登入 '+id,async()=>{const u=ORG_QA_USERS.find(x=>x.id===id);const ctx=await browser.newContext({viewport:id==='staffA'?{width:390,height:844}:{width:1440,height:900}});const p=await ctx.newPage();try{await p.goto(base+'admin/?view=login');const form=p.locator('#overlay form[data-form="auth"]');await form.locator('[name="email"]').fill(u.email);await form.locator('[name="password"]').fill(u.password);await waitForFixedRoleSync(p,form);const names=await p.locator('#tenantPicker option').allTextContents();assert.ok(names.includes(company),'Expected isolated QA company');assert.ok(!names.includes(company===ORG_QA_COMPANY?ORG_QA_COMPANY_B:ORG_QA_COMPANY),'Cross-tenant data exposed');if(id==='staffA'||id==='external'){const role=await p.locator('#wfIdentity').textContent();if(role.includes('一般員工')){assert.equal(await p.locator('#pageTitle').textContent(),'員工請使用工作入口');assert.equal(await p.locator('#nav button:visible').count(),0);}}await snap(p,'04-'+id);if(id==='owner')await auditWorkspace(p,'admin-owner-desktop');await p.locator('#authBtn').click();}finally{await ctx.close();}});
  }
  for(const [id,viewport,tab] of [['staffA',{width:1440,height:900},'punch'],['staffA',{width:390,height:844},'requests'],['manager',{width:1440,height:900},'approvals']]){
   await check('普通連結員工登入 '+id+' '+tab,async()=>{
