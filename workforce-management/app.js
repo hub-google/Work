@@ -192,11 +192,26 @@ function wfTrialPrepareEmployee(data){
  data.notifications=[...(data.notifications||[]),{id:crypto.randomUUID(),tenant_id:DEMO_ID,recipient_member_id:me.id,title:'本週班表已發布',body:'請查看自己的班表及工作時間。',created_at:new Date().toISOString(),read_at:null},{id:crypto.randomUUID(),tenant_id:DEMO_ID,recipient_member_id:me.id,title:'歡迎使用工作怪獸',body:'你可以在這裡打卡、請假及查詢工時。',created_at:new Date().toISOString(),read_at:null}];
  data.employeeTrialSeeded=true;wfTrialPersist(data);return data;
 }
+function wfTrialSeedAnomalies(data){
+ if(data.anomalyTrialSeeded)return data;
+ const me=data.members.find(m=>m.role==='employee'&&m.status==='active');if(!me)return data;
+ const shifts=(data.shifts||[]).filter(s=>s.member_id===me.id&&s.status==='published'&&Date.parse(s.ends_at)<Date.now()).sort((a,b)=>Date.parse(b.starts_at)-Date.parse(a.starts_at));
+ const cases=data.attendanceCases||(data.attendanceCases=[]);
+ for(const [i,kind] of ['missing_in','missing_out','late','early'].entries()){
+  const s=shifts[i];if(!s||cases.some(c=>c.shift_id===s.id&&c.kind===kind))continue;
+  const start=kind==='missing_in'||kind==='late',expected_at=start?s.starts_at:s.ends_at;
+  const observed_at=kind==='late'||kind==='early'?new Date(Date.parse(expected_at)+(kind==='late'?15:-20)*60000).toISOString():null;
+  const event=(data.punches||[]).find(x=>x.member_id===me.id&&x.source==='admin_demo'&&x.kind===(start?'IN':'OUT')&&Date.parse(x.punched_at)===Date.parse(expected_at));
+  if(event){if(observed_at)event.punched_at=observed_at;else data.punches=data.punches.filter(x=>x.id!==event.id);}
+  cases.push({id:crypto.randomUUID(),tenant_id:DEMO_ID,member_id:me.id,shift_id:s.id,kind,expected_at,observed_at,deviation_minutes:observed_at?(kind==='late'?15:20):0,status:'open',created_at:new Date().toISOString(),due_at:new Date(Date.now()+48*3600000).toISOString(),employee_note:'',resolution_note:''});
+ }
+ data.anomalyTrialSeeded=true;wfTrialPersist(data);return data;
+}
 function wfTrialRead(){
  // Same-browser enterprise and employee trials read the same saved workspace.
- try{const saved=JSON.parse(localStorage.getItem(wfTrialKey)||'null');if(saved?.tenant?.id===DEMO_ID&&saved.members?.length&&saved.branches?.length){wfTrialMemory=saved;return structuredClone(saved);}}catch{}
+ try{const saved=JSON.parse(localStorage.getItem(wfTrialKey)||'null');if(saved?.tenant?.id===DEMO_ID&&saved.members?.length&&saved.branches?.length){wfTrialMemory=saved;return structuredClone(wfTrialSeedAnomalies(saved));}}catch{}
  if(wfTrialMemory)return structuredClone(wfTrialMemory);
- wfTrialPersist(wfTrialSeed());return structuredClone(wfTrialMemory);
+ wfTrialPersist(wfTrialSeedAnomalies(wfTrialSeed()));return structuredClone(wfTrialMemory);
 }
 function wfTrialBalances(data){
  const year=Number(today().slice(0,4));data.leaveBalances={};
@@ -282,6 +297,8 @@ async function demo(action='snapshot',data={}){
  }
  case 'break_punch_rule':if(wfIsEmployeeTrial())throw Error('只有企業管理者可以設定休息打卡');d.attendanceRules={...d.attendanceRules,break_punch_enabled:data.enabled===true};break;
  case 'clock':if(['BREAK_START','BREAK_END'].includes(data.kind)&&d.attendanceRules?.break_punch_enabled!==true)throw Error('企業尚未啟用休息打卡');add('punches',{member_id:data.member_id,kind:data.kind,punched_at:now,source:'admin_demo'});break;
+ case 'attendance_explain':{const x=find('attendanceCases',data.id),me=d.members.find(m=>m.role==='employee'&&m.status==='active');if(!wfIsEmployeeTrial()||x.member_id!==me?.id||x.status!=='open')throw Error('只能說明本人的待處理案件');const note=String(data.note||'').trim();if(note.length<3||note.length>500)throw Error('請填寫 3～500 字說明');x.employee_note=note;x.employee_noted_at=now;break;}
+ case 'attendance_resolve':{if(wfIsEmployeeTrial())throw Error('只有管理者可以結案');const x=find('attendanceCases',data.id),note=String(data.note||'').trim();if(x.status!=='open'||note.length<3||note.length>500)throw Error('案件已結案或理由不完整');x.status='resolved';x.resolution_note=note;x.resolved_at=now;break;}
  case 'request':add('requests',{...data,status:'pending',created_at:now});break;
  case 'swap_create':{const source=find('shifts',data.source_shift_id),target=find('shifts',data.target_shift_id);if(source.member_id===target.member_id||source.status!=='published'||target.status!=='published'||(wfIsEmployeeTrial()&&source.member_id!==getSelected()))throw Error('請選擇自己的班次及另一位員工班次');add('requests',{kind:'swap',member_id:source.member_id,target_member_id:target.member_id,source_shift_id:source.id,target_shift_id:target.id,starts_at:source.starts_at,ends_at:source.ends_at,status:'pending',reason:data.reason||'換班申請',created_at:now});break;}
  case 'decide':Object.assign(find('requests',data.id),{status:data.status,decision_note:data.note,decided_at:now});break;
@@ -1960,6 +1977,10 @@ action=async function(name,data){
     p_kind:data.leave_kind,p_hours:Number(data.hours)});
    else if(name==='attendance_scan')result=await rpc('wm_scan_attendance',{
     p_tenant:tenant_id,p_from:data.from,p_to:data.through});
+   else if(name==='attendance_explain'){
+    result=await rpc('wm_explain_attendance_anomaly',{p_id:data.id,p_note:data.note});
+    if(result?.id!==data.id)throw Error('無法確認異常說明已送出，請重新查詢');
+   }
    else if(name==='attendance_resolve'){
     const form=wfAttendanceCaseForm,user=app.user?.id,acting=role();
     const check=()=>{if(wfAttendanceCaseForm!==form||wfAttendanceResult()!==form.result||!manager())
@@ -2006,7 +2027,7 @@ action=async function(name,data){
    return result;
   }
   app.busy=false;closeModal();
-  if(name==='attendance_resolve'){wfAttendanceCaseSearch=null;wfAttendanceCaseForm=null;}
+  if(['attendance_resolve','attendance_explain'].includes(name)){wfAttendanceCaseSearch=null;wfAttendanceCaseForm=null;}
   if(name!=='notify_read')app.autoSuggestions=null;
   if(name==='month_close')app.monthPreview=null;
   await reload(true);if(!staleMove()&&!['employee_import','auto_draft'].includes(name))banner('已儲存');
@@ -3161,7 +3182,7 @@ kind=function(v){
 TABS.anomalies=['出勤異常','檢查已完成班別的遲到、早退與缺卡；主管追蹤異常與補卡原因。'];
 document.querySelector('#nav').insertAdjacentHTML('beforeend',
  '<button type="button" data-tab="anomalies"><span>!</span> 出勤異常</button>');
-extraNames.add('attendance_scan');extraNames.add('attendance_resolve');extraNames.add('attendance_rule');
+extraNames.add('attendance_scan');extraNames.add('attendance_resolve');extraNames.add('attendance_rule');extraNames.add('attendance_explain');
 app.anomalyFrom=dayAdd(today(),-7);
 app.anomalyThrough=today();
 const anomalyTitles={missing_in:'缺上班卡',missing_out:'缺下班卡',late:'遲到',early:'早退'};
@@ -3198,7 +3219,7 @@ async function wfLoadAttendanceCases(){
   const params=new URLSearchParams({tenant_id:'eq.'+tenant,'shift.tenant_id':'eq.'+tenant,
    'shift.and':'(starts_at.gte.'+begin+',starts_at.lt.'+end+')'});
   if(acting==='employee')params.set('member_id','eq.'+own.id);
-  const columns='id,tenant_id,member_id,shift_id,kind,status,expected_at,observed_at,deviation_minutes,due_at,resolution_note,shift:wm_shifts!inner(id,tenant_id,member_id,branch_id,starts_at)';
+  const columns='id,tenant_id,member_id,shift_id,kind,status,expected_at,observed_at,deviation_minutes,due_at,employee_note,employee_noted_at,resolution_note,shift:wm_shifts!inner(id,tenant_id,member_id,branch_id,starts_at)';
   const endpoint='/rest/v1/wm_attendance_anomalies?select=id,shift:wm_shifts!inner(id)&'+params;
   const count=await call(endpoint,'HEAD',null,app.token);check();
   if(!Number.isSafeInteger(count)||count<0||count>4000)throw Error('無法確認完整案件；請縮小日期範圍');
@@ -3215,6 +3236,18 @@ async function wfLoadAttendanceCases(){
  }catch(err){if(current())result.error=err.message;}
  if(current())render();
 }
+function wfOwnOpenAnomaly(id){
+ if(app.tab!=='anomalies')return null;
+ const own=wfIsEmployeeTrial()?wfTrialEmployee():(app.mode==='real'&&app.token?app.data?.members?.find(m=>m.tenant_id===app.tenantId&&m.user_id===app.user?.id&&m.status==='active'):null);
+ return own?wfAttendanceCaseItems().find(x=>x.id===id&&x.tenant_id===app.tenantId&&x.member_id===own.id&&x.status==='open'):null;
+}
+function showAnomalyExplanation(id){
+ const x=wfOwnOpenAnomaly(id);if(!x)throw Error('只能說明本人的待處理案件');
+ showExtraForm('異常說明：'+(anomalyTitles[x.kind]||'出勤異常'),'attendance_explain',[
+ {name:'id',label:'異常日期',html:'<input type="hidden" name="id" value="'+esc(x.id)+'"><span>'+esc(taiStamp(x.expected_at))+'</span>'},
+ {name:'note',label:'原因說明',wide:true,html:'<textarea name="note" id="note" required minlength="3" maxlength="500" rows="4">'+esc(x.employee_note||'')+'</textarea>'}
+ ],'送出說明');
+}
 function wfOwnMissingAnomaly(id){
  if(app.tab!=='anomalies'||app.mode!=='real'||!app.token||!app.user?.id||role()!=='employee'||
    !/^[a-f0-9-]{36}$/i.test(id||''))return null;
@@ -3226,6 +3259,11 @@ function wfOwnMissingAnomaly(id){
  return shift&&shift.status!=='published'?null:row;
 }
 async function wfOpenOwnMissingCorrection(id){
+ if(wfIsEmployeeTrial()){
+  const x=wfOwnOpenAnomaly(id);
+  if(!x||!Object.hasOwn(wfMissingPunchTypes,x.kind))throw Error('只能從本人的待確認缺卡開啟補卡');
+  showRequest('correction',{member:x.member_id,type:wfMissingPunchTypes[x.kind],day:taiDay(x.expected_at)});return;
+ }
  const cached=wfOwnMissingAnomaly(id);
  if(!cached)throw Error('只能從本人的待確認缺卡開啟補卡');
  const data=app.data,scope=wfWorkspaceScope(),tenant=app.tenantId,user=app.user.id,attempt={id};
@@ -3270,49 +3308,49 @@ function wfAttendanceRulesPanel(){
   (app.mode==='demo'||(app.mode==='real'&&['owner','hr'].includes(role())))?'<button class="btn small" data-extra="anomalyRule">設定出勤規則</button>':'');
 }
 function renderAttendanceCases(){
- if(wfAdminMode){
+ if(wfAdminMode&&!app.anomalyManagement){
   heading();
-  $('appContent').innerHTML=wfAttendanceRulesPanel();
+  $('appContent').innerHTML=wfAttendanceRulesPanel()+'<div class="flex" style="margin-top:12px"><button class="btn" data-extra="anomalyManageView">查看異常案件</button></div>';
   return;
  }
- heading(manager()?'<button class="btn primary" data-extra="scanAttendance">重新掃描異常</button>':'');
+ heading(wfAdminMode?'<button class="btn" data-extra="anomalyRulesView">異常規則設定</button>':'');
  const items=wfAttendanceCaseItems(),
   search=app.mode==='real'?wfAttendanceResult():null;
- const me=app.mode==='real'&&!manager()?
-   items.filter(x=>person(x.member_id)?.user_id===app.user?.id):items;
+ const me=wfIsEmployeeTrial()?items.filter(x=>x.member_id===getSelected()):app.mode==='real'&&!manager()?
+    items.filter(x=>person(x.member_id)?.user_id===app.user?.id):items;
  const opened=me.filter(x=>x.status==='open');
  const rows=me.map(x=>tr([
   personLabel(x.member_id),esc(branch(app.mode==='real'?x.shift?.branch_id:person(x.member_id)?.branch_id)?.name||'—'),
   esc(anomalyTitles[x.kind]||'其他出勤異常'),taiStamp(x.expected_at),
   x.observed_at?taiStamp(x.observed_at):'未找到有效打卡',
   x.deviation_minutes?esc(x.deviation_minutes)+' 分鐘':'—',
-  x.status==='open'?'<span class="chip pending">待確認</span>':'<span class="chip approved">已結案</span>',
-  wfOwnMissingAnomaly(x.id)?'<button type="button" class="btn small" data-extra="anomalyOwnCorrection" data-id="'+esc(x.id)+'">提出本人補卡</button>':
-  x.status==='open'&&manager()?'<button type="button" class="btn small" data-extra="anomalyResolve" data-id="'+esc(x.id)+'">結案</button>':
-   '<span class="muted">'+esc(x.resolution_note||'—')+'</span>'
+  x.status==='open'?'<span class="chip pending">'+(x.employee_note?'待主管處理':'待確認')+'</span>':'<span class="chip approved">已結案</span>',
+   esc(x.employee_note||'—'),esc(x.resolution_note||'—'),
+   (wfOwnOpenAnomaly(x.id)?'<button type="button" class="btn small" data-extra="anomalyExplain" data-id="'+esc(x.id)+'">'+(x.employee_note?'修改說明':'提交說明')+'</button> ':'')+
+   ((wfOwnMissingAnomaly(x.id)||(wfIsEmployeeTrial()&&wfOwnOpenAnomaly(x.id)&&Object.hasOwn(wfMissingPunchTypes,x.kind)))?'<button type="button" class="btn small" data-extra="anomalyOwnCorrection" data-id="'+esc(x.id)+'">提出本人補卡</button> ':'')+
+   (x.status==='open'&&manager()?'<button type="button" class="btn small" data-extra="anomalyResolve" data-id="'+esc(x.id)+'">結案</button>':'')+
+   (x.status==='resolved'?'—':'')
  ]));
  const controls=(manager()||app.mode==='real')?'<div class="toolbar"><div class="field"><label for="anomalyFrom">班次起日（台灣）</label>'+
   '<input type="date" id="anomalyFrom" class="filter" value="'+esc(app.anomalyFrom)+'"></div>'+
   '<div class="field"><label for="anomalyThrough">班次迄日（台灣）</label><input type="date" id="anomalyThrough" class="filter" value="'+esc(app.anomalyThrough)+'"></div>'+
   (app.mode==='real'?'<button class="btn" data-extra="lookupAttendance">查詢異常</button>':'')+
-  (manager()?'<button class="btn" data-extra="scanAttendance">掃描已完成班次</button>':'')+'</div>':'';
+  (manager()&&app.mode==='real'?'<button class="btn" data-extra="scanAttendance">掃描已完成班次</button>':'')+'</div>':'';
  const ready=app.mode!=='real'||Array.isArray(search?.rows);
- const detail=ready?table(['員工','分店','種類','應到時間','觀察時間','偏差','狀態','處理'],rows):
+ const detail=ready?table(['員工','分店','種類','應到時間','實際打卡','偏差','狀態','員工說明','結案結果','處理'],rows):
   '<p role="status" class="notice">'+esc(search?.error?wfUserError(search.error):(!search?'請選日期後查詢異常':'正在查詢出勤異常…'))+'</p>';
  const period=app.mode==='real'?'僅限目前可見期間':'僅限目前展示資料';
  $('appContent').innerHTML=(ready?'<div class="cards">'+stat('待處理異常',opened.length,period)+
   stat('已結案',me.filter(x=>x.status==='resolved').length,period)+
   stat('逾期未處理',opened.filter(x=>new Date(x.due_at)<new Date()).length,'以設定 SLA 計算')+'</div>':'')+
-  panel('出勤異常清單',controls+detail)+
-  wfAttendanceRulesPanel()+
-  (manager()?'<p class="muted">每次可檢查最多 31 天內已結束的班次，重複檢查不會新增相同異常。</p>':'');
+  panel('出勤異常清單',controls+detail);
 }
 const prevRenderForAnomalies=render;
 render=function(){
  prevRenderForAnomalies();
  if(app.data&&app.tab==='anomalies'){
   renderAttendanceCases();
-  if(!wfAdminMode&&app.mode==='real'&&!wfAttendanceResult()){
+  if((!wfAdminMode||app.anomalyManagement)&&app.mode==='real'&&!wfAttendanceResult()){
    const key=wfAttendanceCaseKey(),data=app.data;
    queueMicrotask(()=>{if(!wfAttendanceResult()&&data===app.data&&key===wfAttendanceCaseKey())void wfLoadAttendanceCases();});
   }
@@ -3359,7 +3397,10 @@ document.addEventListener('click',async e=>{
    banner('已完成 '+(result?.checked_shifts??0)+' 個班別檢查，新增 '+(result?.created_anomalies??0)+' 件異常');
   }
   else if(b.dataset.extra==='lookupAttendance')await wfLoadAttendanceCases();
-  else if(b.dataset.extra==='anomalyOwnCorrection')await wfOpenOwnMissingCorrection(b.dataset.id);
+  else if(b.dataset.extra==='anomalyManageView'&&manager()){app.anomalyManagement=true;wfAttendanceCaseSearch=null;render();}
+   else if(b.dataset.extra==='anomalyRulesView'&&wfAdminMode){app.anomalyManagement=false;wfAttendanceCaseSearch=null;render();}
+   else if(b.dataset.extra==='anomalyExplain')showAnomalyExplanation(b.dataset.id);
+   else if(b.dataset.extra==='anomalyOwnCorrection')await wfOpenOwnMissingCorrection(b.dataset.id);
   else if(b.dataset.extra==='anomalyResolve')showAnomalyResolve(b.dataset.id);
   else if(b.dataset.extra==='anomalyRule')showAnomalyRule();
  }catch(error){banner(error.message,true);}
@@ -6604,7 +6645,7 @@ function wfSurfaceMenu(){
 }
 const wfSurfaceSetTab=setTab;
 setTab=function(tab){
- if(tab!==app.tab)wfSharedScheduleResult=null;
+ if(tab!==app.tab){wfSharedScheduleResult=null;app.anomalyManagement=false;}
  if((wfMiniMode||wfAdminMode)&&!wfSurfaceTabs().has(tab))return;
  return wfSurfaceSetTab(tab);
 };
@@ -6639,7 +6680,7 @@ render=function(){
   $('pageActions').innerHTML='';$('pageDescription').textContent='管理企業制度、組織與報表。';
   main.innerHTML='<div class="cards">'+stat('在職員工',(app.data.members||[]).filter(m=>m.status==='active').length)+stat('門市',(app.data.branches||[]).length)+stat('部門',(app.data.departments||[]).length)+'</div>';return;
  }
- if(wfAdminMode&&wfAdminPanelTitles[app.tab]){
+ if(wfAdminMode&&wfAdminPanelTitles[app.tab]&&app.tab!=='anomalies'){
   const titles=wfAdminPanelTitles[app.tab];
   const canViewLeaveBalance=app.tab==='requests'&&(app.mode==='demo'||['owner','hr'].includes(role()));
   const keep=[...main.querySelectorAll('.panel')].filter(p=>{
@@ -6809,8 +6850,7 @@ function wfEmployeeTrialRender(){
   main.innerHTML=panel('站內通知',table(['通知','內容','時間','狀態','操作'],notes.map(n=>tr([esc(n.title),esc(n.body),esc(taiStamp(n.created_at)),n.read_at?'已讀':'未讀',n.read_at?'—':'<button class="btn small" data-action="readNotice" data-id="'+esc(n.id)+'">標記已讀</button>']))));
  }else if(app.tab==='reports'){reports();}
  else if(app.tab==='anomalies'){
-  const cases=(app.data.attendanceCases||[]).filter(x=>x.member_id===id);
-  main.innerHTML=panel('我的出勤異常',cases.length?table(['項目','狀態'],cases.map(x=>tr([esc(anomalyTitles[x.kind]||x.kind),esc(x.status)]))):'<p>目前沒有待處理的出勤異常。</p>','<button class="btn" data-action="newCorrectionRequest">提出補卡申請</button>');
+  renderAttendanceCases();
  }else if(app.tab==='line'){
   const linked=!!app.data.employeeTrialLine?.[id];
   main.innerHTML=panel('我的 LINE 帳號','<p>目前狀態：<strong>'+(linked?'已模擬綁定':'尚未綁定')+'</strong></p><button class="btn primary" data-employee-trial-line>'+(linked?'模擬解除綁定':'模擬綁定 LINE')+'</button>');

@@ -62,6 +62,8 @@
 
 54. [`20261208052954_workforce_organization_schedule_scope.sql`](./migrations/20261208052954_workforce_organization_schedule_scope.sql) — 組織上下級及員工班表可見範圍。
 
+55. [`20261208054349_workforce_employee_anomaly_explanation.sql`](./migrations/20261208054349_workforce_employee_anomaly_explanation.sql) — 員工本人異常說明及時間，保留原始打卡；已套用共用資料庫。
+
 ## 已部署情況與重建注意事項
 
 - 前四份最初透過 Supabase `apply_migration` 套用，已在遠端遷移歷史中。
