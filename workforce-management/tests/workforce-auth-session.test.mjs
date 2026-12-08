@@ -111,5 +111,6 @@ test('Work frontends remain static and Cloudflare has no Worker entrypoint',()=>
  assert.doesNotMatch(website,/app\.js/);
  assert.match(admin,/app\.js/);
  assert.match(mini,/app\.js/);
- assert.match(code,/\/functions\/v1\/wm-line/); // Supabase backend, not Cloudflare Worker.
+ assert.match(code,/wm_line_action/); // Supabase SQL RPC, no edge runtime.
+ assert.doesNotMatch(code,/\/functions\/v1\/wm-line/);
 });
