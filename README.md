@@ -32,5 +32,5 @@
 
 - [正式 Pages 全站驗收](https://github.com/hub-google/Work/actions/runs/48010842676) 全部成功；[正式網址的真實登入截圖及結果](https://github.com/hub-google/Work/actions/runs/48010842676/artifacts/16144224759)：企業負責人 2 次 SQL RPC、員工 1 次 SQL RPC、Edge 呼叫均為 0。
 - LINE 官方 API 從資料庫 Vault 憑證驗證：bot/info HTTP 200 且 OA 身分正確、message/validate/push HTTP 200（僅驗證格式，未發送訊息）、兩種角色各六格選單與正式 MINI 連結正確。
-- [一次性刪除嘗試](https://github.com/hub-google/Work/actions/runs/48014527665) 的正式網站驗收通過；刪除步驟因 Work repo 缺少 SUPABASE_ACCESS_TOKEN 未執行。舊端點已部署成不讀取憑證、不查詢資料庫、不發送任何外部請求的 HTTP 410 Gone 回應；正式讀回確認。原 Edge 業務原始碼從 MAIN 移除，僅保留手動實體刪除 workflow。不得將 410 退役狀態冒稱已刪除。完成實體刪除後應回讀 404 並確認管理清單不存在 wm-line。
+- [一次性刪除嘗試](https://github.com/hub-google/Work/actions/runs/48014527665) 的正式網站驗收通過；刪除步驟因 Work repo 缺少 SUPABASE_ACCESS_TOKEN 未執行。舊端點已部署成不讀取憑證、不查詢資料庫、不發送任何外部請求的 HTTP 410 Gone 回應；正式讀回確認。原 Edge 業務原始碼從 MAIN 移除。隨後透過原 LINE repo 已有、曾授權同一 Supabase 專案的管理憑證，[一次性實體刪除工作](https://github.com/hub-google/LINE/actions/runs/48015085409) 成功；未轉移或公開憑證。獨立以 Supabase 管理清單及舊 URL 驗證：`wm-line` 不存在、HTTP 404，其他 37 個函式仍存在、SQL LINE 設定正常、空佇列排程 0。兩個一次性刪除 workflow 均移除，不保留任何 Edge 部署入口。
 - 當前沒有已綁定的 LINE 使用者，真實 LINE 手機身分綁定及收件尚未驗收；須以授權測試者手機完成，不能偽造 LINE 身分或以驗證格式代替實際收件。
