@@ -50,7 +50,7 @@ jobs:
               print(path.name, hashlib.sha256(image).hexdigest(),len(image))
           PY
       - name: 核心程式驗證
-        run: node --test workforce-management/tests/workforce-prd.test.mjs workforce-management/tests/workforce-auth-session.test.mjs workforce-management/tests/workforce-mini-app.test.mjs workforce-management/tests/workforce-line-monitor.test.mjs
+        run: node --test workforce-management/tests/workforce-prd.test.mjs workforce-management/tests/workforce-auth-session.test.mjs workforce-management/tests/workforce-mini-app.test.mjs workforce-management/tests/workforce-line-monitor.test.mjs workforce-management/tests/workforce-import-and-swap.test.mjs workforce-management/tests/workforce-approval-race.test.mjs workforce-management/tests/workforce-mini-behavior.test.mjs workforce-management/tests/workforce-employee-import-scope.test.mjs
       - uses: actions/upload-pages-artifact@v3
         with:
           path: workforce-management/dist

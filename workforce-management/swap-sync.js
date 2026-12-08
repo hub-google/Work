@@ -2,45 +2,15 @@
    The app can have newly-published shifts while the current UI still carries
    older state. Always use the same Supabase tenant and the logged-in identity.
    Never bypass the existing server-side swap/consent/review validations. */
-const WORKFORCE_API='https://unapiwajmgqqtdkixaab.supabase.co';
-const WORKFORCE_KEY='sb_publishable_L09XC4Tekm6cZaPTTczm3g_Aap-SOSy';
 const SWAP_UI_SELECTOR='#overlay form[data-form="swap_create"]';
 const swapFormCache=new WeakMap();
 const taiwanDateTime=new Intl.DateTimeFormat('zh-TW',{
  timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',
  hour:'2-digit',minute:'2-digit',hour12:false
 });
-async function swapFetch(path,method='GET',body=null,token=null){
- const headers={apikey:WORKFORCE_KEY};
- if(body)headers['Content-Type']='application/json';
- if(token)headers.Authorization='Bearer '+token;
- const response=await fetch(WORKFORCE_API+path,{method,headers,
-  body:body?JSON.stringify(body):undefined,cache:'no-store'});
- if(!response.ok)throw new Error('無法取得最新的換班班表（HTTP '+response.status+'）');
- return response.json();
-}
 async function freshPublishedShifts(){
- const mode=document.getElementById('modePill');
- const isDemo=!!mode?.classList?.contains('demo-pill')||(mode?.textContent||'').includes('DEMO');
- if(isDemo){
-  const snapshot=await swapFetch('/rest/v1/rpc/wm_demo_api','POST',
-   {p_action:'snapshot',p_data:{}});
-  return {
-   shifts:(snapshot.shifts||[]).filter(s=>s.status==='published'),
-   members:snapshot.members||[],isDemo,userId:null
-  };
- }
- let auth;
- try{auth=JSON.parse(sessionStorage.getItem('wm_auth')||'null');}catch{}
- const tenant=document.getElementById('tenantPicker')?.value;
- if(!auth?.token||!auth?.user?.id||!tenant)throw new Error('請先登入並選擇企業');
- const query='tenant_id=eq.'+encodeURIComponent(tenant);
- const [shifts,members]=await Promise.all([
-  swapFetch('/rest/v1/wm_shifts?select=id,member_id,branch_id,starts_at,ends_at,status&'+query+
-    '&status=eq.published&order=starts_at.desc&limit=600','GET',null,auth.token),
-  swapFetch('/rest/v1/wm_members?select=id,user_id,display_name,role&'+query,'GET',null,auth.token)
- ]);
- return {shifts,members,isDemo,userId:auth.user.id};
+ if(!window.wfSwapContext)throw Error('換班功能尚未載入，請重新整理');
+ return window.wfSwapContext.snapshot();
 }
 function swapLabel(shift,members){
  const member=members.find(m=>m.id===shift.member_id);
@@ -92,7 +62,7 @@ async function syncSwapForm(){
  try{
   const fresh=await freshPublishedShifts();
   if(!form.isConnected)return;
-  const source=fresh.isDemo?fresh.shifts:
+  const source=fresh.isDemo?fresh.shifts.filter(s=>!fresh.sourceMemberId||s.member_id===fresh.sourceMemberId):
    fresh.shifts.filter(s=>fresh.members.some(m=>m.id===s.member_id&&m.user_id===fresh.userId));
   if(!source.length)throw new Error('目前沒有自己可交換的已發布班次');
   swapFormCache.set(form,{...fresh,checkedAt:Date.now()});
@@ -130,12 +100,12 @@ function workforceSwapCanSubmit(form,cache,now=Date.now()){
  const first=cache.shifts.find(s=>s.id===from.value&&s.status==='published');
  const other=cache.shifts.find(s=>s.id===to.value&&s.status==='published');
  if(!first||!other||first.member_id===other.member_id)return false;
- return !!(cache.isDemo||cache.members.some(m=>m.id===first.member_id&&m.user_id===cache.userId));
+ return !!(cache.isDemo?(!cache.sourceMemberId||first.member_id===cache.sourceMemberId):cache.members.some(m=>m.id===first.member_id&&m.user_id===cache.userId));
 }
 document.addEventListener('submit',event=>{
  const form=event.target?.closest(SWAP_UI_SELECTOR);
  if(!form)return;
- if(workforceSwapCanSubmit(form,swapFormCache.get(form)))return;
+ const cache=swapFormCache.get(form);if(cache?.scope===window.wfSwapContext?.scope()&&workforceSwapCanSubmit(form,cache))return;
  event.preventDefault();
  event.stopImmediatePropagation();
  const status=form.querySelector('[data-swap-sync-status]');

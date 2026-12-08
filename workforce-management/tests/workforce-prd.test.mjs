@@ -490,6 +490,9 @@ test('local trial uses durable isolated data and default attendance settings can
  vm.runInContext("app.trialEmployeeCode='W006'",context);
  await vm.runInContext("demo('decide',{id:sentId,status:'approved'})",context);
  const reviewed=await vm.runInContext("demo()",context);assert.equal(reviewed.requests.find(r=>r.id===sent.id).status,'approved');assert.ok(reviewed.notifications.some(n=>n.recipient_member_id===mid.id&&n.title==='申請審核結果'));
+ const stale=await vm.runInContext("demo()",context);context.stale=stale;
+ await vm.runInContext("demo('request',{member_id:app.data.members.find(m=>m.employee_code==='W006').id,kind:'leave',leave_kind:'personal',starts_at:'2026-12-10T01:00:00Z',ends_at:'2026-12-10T03:00:00Z',reason:'跨分頁更新'})",context);
+ assert.throws(()=>vm.runInContext("wfTrialPersist(stale)",context),/其他分頁已更新/);
  assert.doesNotMatch(src,/\/rpc\/wm_demo_/);
 });
 
