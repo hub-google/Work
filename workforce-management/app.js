@@ -5558,10 +5558,95 @@ function wfOrgUnitOptions(units){
  const all=app.data?.departments||[],names=wfOrgLevelNames(all);
  return units.map(d=>'<option value="'+esc(d.id)+'">'+esc((names[wfOrgChain(d.id,all).length-1]||'')+' · '+d.name+' · '+(branch(d.branch_id)?.name||''))+'</option>').join('');
 }
+
+// Schedule visibility rules: private server configuration; the public trial uses the same semantics locally.
+const WF_VIS_SCOPES=[['self','本人'],['unit','所屬組織單位'],['children','所屬組織及所有下級'],['parent','上一級組織及其下級'],['peers','平行組織及其下級'],['direct','直屬下屬'],['reports','全部直屬及間接下屬'],['managed','獲授權管理的組織及人員'],['superior','直屬主管'],['company','全企業']];
+function wfVisibilityMemberIds(data,actor,rules){
+ const units=data.departments||[],members=(data.members||[]).filter(m=>m.status==='active'),byId=new Map(members.map(m=>[m.id,m]));
+ if(!actor||!byId.has(actor.id))return new Set();
+ const unitIds=m=>[m.department_id,...(m.org_secondary_unit_ids||[])].filter(Boolean);
+ const chain=id=>wfOrgChain(id,units).map(d=>d.id);
+ const inTree=(id,root)=>chain(id).includes(root);
+ const reports=new Set([actor.id]);for(let changed=true;changed;){changed=false;for(const m of members)if(m.id!==actor.id&&reports.has(m.reports_to)&&!reports.has(m.id)){reports.add(m.id);changed=true;}}reports.delete(actor.id);
+ const managed=m=>actor.role==='manager'&&m.id!==actor.id&&(Array.isArray(actor.org_managed_unit_ids)?['employee','manager'].includes(m.role)&&unitIds(m).some(id=>actor.org_managed_unit_ids.some(root=>inTree(id,root))):reports.has(m.id));
+ const applicable=rules.filter(r=>(!r.actor_title||r.actor_title===actor.job_title)&&(!r.actor_member||r.actor_member===actor.id)&&(!r.actor_unit||unitIds(actor).some(id=>inTree(id,r.actor_unit))));
+ const matches=(r,m)=>{
+  if(r.target_title&&r.target_title!==m.job_title||r.target_member&&r.target_member!==m.id)return false;
+  const sc=new Set(r.scopes||[]), au=unitIds(actor),mu=unitIds(m);
+  if(sc.has('company')||sc.has('self')&&m.id===actor.id||sc.has('direct')&&m.reports_to===actor.id||sc.has('reports')&&reports.has(m.id)||sc.has('managed')&&managed(m)||sc.has('superior')&&m.id===actor.reports_to)return true;
+  return mu.some(id=>(r.target_units||[]).some(root=>id===root||r.include_children&&inTree(id,root))||au.some(root=>{
+   const parent=units.find(d=>d.id===root)?.parent_department_id;
+   return sc.has('unit')&&id===root||sc.has('children')&&inTree(id,root)||sc.has('parent')&&!!parent&&inTree(id,parent)||sc.has('peers')&&!!parent&&units.some(d=>d.id!==root&&d.parent_department_id===parent&&inTree(id,d.id));
+  }));
+ };
+ return new Set(members.filter(m=>m.id===actor.id||!applicable.some(r=>r.effect==='deny'&&matches(r,m))&&(actor.role==='owner'||managed(m)||applicable.some(r=>r.effect==='allow'&&matches(r,m)))).map(m=>m.id));
+}
+let wfVisibilityState=null;
+function wfVisibilityBlank(){return {actor_title:'',actor_unit:'',actor_member:'',target_title:'',target_member:'',effect:'allow',scopes:[],target_units:[],include_children:true};}
+function wfVisibilityKey(){return [app.mode,app.tenantId||app.data?.tenant?.id||'',app.user?.id||''].join('|');}
+function wfVisibilityPanel(){
+ const key=wfVisibilityKey(),d=app.data;
+ if(wfVisibilityState?.key!==key||wfVisibilityState?.snapshot!==d){
+  const state={key,snapshot:d,config:null,draft:[],error:'',busy:false};wfVisibilityState=state;
+  if(app.mode==='demo'){state.config=d.scheduleVisibility||{rules:[],revision:0,enabled:false};state.draft=structuredClone(state.config.rules);}
+  else if(app.token){void (async()=>{try{const v=await call('/rest/v1/rpc/wm_get_schedule_visibility','POST',{p_tenant:app.tenantId},app.token);if(wfVisibilityState!==state)return;state.config=v;state.draft=structuredClone(v.rules||[]);}catch(e){if(wfVisibilityState!==state)return;state.error=e.message;}if(wfVisibilityState===state&&app.tab==='org')wfVisibilityRefresh();})();}
+ }
+ return panel('職位與組織可見權限','<div id="wfVisibilityEditor">'+wfVisibilityMarkup(wfVisibilityState)+'</div>');
+}
+function wfVisibilityOptions(values,selected,blank){
+ return '<option value="">'+esc(blank)+'</option>'+values.map(([value,label])=>'<option value="'+esc(value)+'" '+(value===selected?'selected':'')+'>'+esc(label)+'</option>').join('')+(selected&&!values.some(([v])=>v===selected)?'<option selected value="'+esc(selected)+'">已不存在：'+esc(selected)+'</option>':'');
+}
+function wfVisibilityMarkup(state){
+ if(!state.config)return '<p class="muted">'+esc(state.error||'正在載入班表權限…')+'</p>'+(state.error?'<button type="button" class="btn" data-wf-vis="retry">重新載入</button>':'');
+ const units=app.data.departments||[],members=(app.data.members||[]).filter(m=>m.status==='active'),titles=[...new Set(members.map(m=>m.job_title).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-TW')).map(x=>[x,x]);
+ const uopts=units.map(d=>[d.id,wfOrgChain(d.id,units).map(x=>x.name).join(' / ')]),mopts=members.map(m=>[m.id,m.display_name+' · '+(m.job_title||'未設定職位')]);
+ const field=(name,label,opts,selected,blank)=>'<div class="field"><label>'+esc(label)+'</label><select data-vis-field="'+name+'" aria-label="'+esc(label)+'">'+wfVisibilityOptions(opts,selected,blank)+'</select></div>';
+ const cards=state.draft.map((r,i)=>'<section class="org-surface" data-vis-rule="'+i+'" style="margin:12px 0;padding:14px"><div class="flex" style="justify-content:space-between"><strong>規則 '+(i+1)+'</strong><button type="button" class="btn small danger" data-wf-vis="remove" data-index="'+i+'">移除</button></div><div class="toolbar" style="flex-wrap:wrap;align-items:end">'+field('effect','規則類型',[['allow','允許查看'],['deny','禁止查看']],r.effect,'請選擇')+field('actor_title','適用職位',titles,r.actor_title,'不限職位')+field('actor_unit','適用單位（含下級）',uopts,r.actor_unit,'不限單位')+field('actor_member','個別員工例外',mopts,r.actor_member,'不限個人')+'</div><p><strong>可以查看的對象範圍</strong></p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px">'+WF_VIS_SCOPES.map(([id,label])=>'<label><input type="checkbox" data-vis-scope="'+id+'" '+(r.scopes.includes(id)?'checked':'')+'> '+esc(label)+'</label>').join('')+'</div><details open style="margin-top:12px"><summary>額外指定目標組織（可複選）</summary><div style="max-height:200px;overflow:auto;padding:8px">'+uopts.map(([id,label])=>'<label style="display:block;padding:4px"><input type="checkbox" data-vis-unit="'+esc(id)+'" '+(r.target_units.includes(id)?'checked':'')+'> '+esc(label)+'</label>').join('')+'</div><label><input type="checkbox" data-vis-field="include_children" '+(r.include_children?'checked':'')+'> 同時包含指定組織的下級單位</label></details><div class="toolbar" style="flex-wrap:wrap">'+field('target_title','僅查看目標職位',titles,r.target_title,'不限目標職位')+field('target_member','僅查看指定人員',mopts,r.target_member,'不限目標人員')+'</div></section>').join('');
+ return '<p class="muted">'+(state.config.enabled?'已啟用職位與組織規則。':'尚未啟用：仍使用原本班表範圍。首次儲存將切換成新規則。')+' 本人永遠可見；負責人與獲授權主管預設可查看其管理對象；禁止規則優先於允許。只影響組織班表，不授予修改或審核權。</p>'+cards+'<div class="flex" style="flex-wrap:wrap"><button type="button" class="btn" data-wf-vis="add">＋ 新增權限規則</button><button type="button" class="btn primary" data-wf-vis="save" '+(state.busy?'disabled':'')+'>儲存並啟用規則</button></div><p class="muted">儲存後可預覽指定員工實際能看到的人員。</p><div class="toolbar"><div class="field"><label for="wfVisibilityPreviewMember">預覽員工</label><select id="wfVisibilityPreviewMember">'+wfVisibilityOptions(mopts,state.previewMember||'','請選擇員工')+'</select></div><button type="button" class="btn" data-wf-vis="preview" '+(!state.config.enabled||state.busy?'disabled':'')+'>預覽可見人員</button></div><div id="wfVisibilityPreview">'+(state.preview?'<p>共 '+state.preview.length+' 位可見人員（不代表每人均有已發布班次）</p>'+table(['姓名','職位','組織'],state.preview.map(m=>tr([esc(m.name),esc(m.job_title||'—'),esc(m.department||'—')]))):'')+'</div>';
+}
+function wfVisibilityRefresh(){const el=$('wfVisibilityEditor');if(el&&wfVisibilityState)el.innerHTML=wfVisibilityMarkup(wfVisibilityState);}
+function wfVisibilityReadDraft(){
+ return [...document.querySelectorAll('#wfVisibilityEditor [data-vis-rule]')].map(el=>{
+  const field=n=>el.querySelector('[data-vis-field="'+n+'"]');
+  return {actor_title:field('actor_title').value,actor_unit:field('actor_unit').value,actor_member:field('actor_member').value,effect:field('effect').value,scopes:[...el.querySelectorAll('[data-vis-scope]:checked')].map(x=>x.dataset.visScope),target_units:[...el.querySelectorAll('[data-vis-unit]:checked')].map(x=>x.dataset.visUnit),include_children:field('include_children').checked,target_title:field('target_title').value,target_member:field('target_member').value};
+ });
+}
+function wfVisibilityValidate(rules){
+ if(rules.length>200)throw Error('最多 200 筆規則');
+ for(const r of rules){if(!r.actor_title&&!r.actor_unit&&!r.actor_member)throw Error('每筆規則請指定適用職位、單位或人員');if(!r.scopes.length&&!r.target_units.length)throw Error('每筆規則請選擇可見範圍');if(!['allow','deny'].includes(r.effect))throw Error('請選擇規則類型');}
+}
+document.addEventListener('click',async e=>{
+ const btn=e.target.closest('[data-wf-vis]');if(!btn||app.tab!=='org'||!wfOrgCanEdit()||wfIsEmployeeTrial())return;
+ const st=wfVisibilityState,op=btn.dataset.wfVis;if(!st||st.busy)return;
+ if(op==='retry'){wfVisibilityState=null;render();return;}
+ if(!st.config)return;
+ st.draft=wfVisibilityReadDraft();st.previewMember=$('wfVisibilityPreviewMember')?.value||'';
+ if(op==='add'){st.draft.push(wfVisibilityBlank());st.preview=null;wfVisibilityRefresh();return;}
+ if(op==='remove'){st.draft.splice(Number(btn.dataset.index),1);st.preview=null;wfVisibilityRefresh();return;}
+ st.busy=true;btn.disabled=true;
+ try{
+  if(op==='save'){
+   wfVisibilityValidate(st.draft);
+   if(!st.config.enabled&&!confirm('啟用新規則後，原本全企業共用的班表可見範圍將不再適用。沒有匹配規則的一般員工只能看本人。確定啟用？'))return;
+   if(app.mode==='demo'){
+    const d=wfTrialRead();if((d.scheduleVisibility?.revision||0)!==st.config.revision)throw Error('其他分頁已更新，請重新載入');
+    const config={rules:structuredClone(st.draft),revision:st.config.revision+1,enabled:true};
+    d.scheduleVisibility=config;wfTrialPersist(d);app.data.scheduleVisibility=config;st.config=config;
+   }else st.config=await call('/rest/v1/rpc/wm_save_schedule_visibility','POST',{p_tenant:app.tenantId,p_rules:st.draft,p_revision:st.config.revision},app.token);
+   st.draft=structuredClone(st.config.rules);st.preview=null;banner('班表可見權限已儲存');
+  }else if(op==='preview'){
+   if(!st.previewMember)throw Error('請選擇預覽員工');
+   if(JSON.stringify(st.draft)!==JSON.stringify(st.config.rules))throw Error('請先儲存變更再預覽');
+   if(app.mode==='demo'){const ids=wfVisibilityMemberIds(app.data,app.data.members.find(m=>m.id===st.previewMember),st.config.rules);st.preview=app.data.members.filter(m=>ids.has(m.id)).map(m=>({id:m.id,name:m.display_name,job_title:m.job_title,department:app.data.departments.find(d=>d.id===m.department_id)?.name}));}
+   else st.preview=await call('/rest/v1/rpc/wm_preview_schedule_visibility','POST',{p_tenant:app.tenantId,p_member:st.previewMember},app.token);
+  }
+ }catch(err){banner(err.message,true);}finally{st.busy=false;if(wfVisibilityState===st&&app.tab==='org')wfVisibilityRefresh();}
+});
+
 function wfOrgScheduleSettings(){
  if(!wfOrgCanEdit()||wfIsEmployeeTrial())return '';
  const units=app.data?.departments||[],names=wfOrgLevelNames(units),legacy=wfOrgScheduleScope(),target=wfOrgNamedTarget()??(legacy<=0?legacy:0),opts=wfOrgScopeOptions(names,target);
- return panel('自訂組織層級','<p class="muted">由上往下排列，自訂名稱與層數。組織單位仍依實際上下級關係歸屬。</p><div id="wfOrgLevelEditor">'+wfOrgLevelRows(names)+'</div><div class="flex"><button type="button" class="btn" data-wf-org-level-add>＋ 新增層級</button></div><div class="field" style="margin-top:16px"><label for="wfOrgScheduleScope">組織班表可見範圍</label><select id="wfOrgScheduleScope">'+opts+'</select></div>'+(wfOrgNamedTarget()===null&&legacy>0?'<p class="muted">原相對範圍仍有效，首次儲存時請選擇新的可見層級。</p>':'')+'<div class="flex" style="margin-top:12px"><button type="button" class="btn primary" data-wf-org-scope-save>儲存設定</button></div>');
+ return panel('自訂組織層級','<p class="muted">由上往下排列，自訂名稱與層數。組織單位仍依實際上下級關係歸屬。</p><div id="wfOrgLevelEditor">'+wfOrgLevelRows(names)+'</div><div class="flex"><button type="button" class="btn" data-wf-org-level-add>＋ 新增層級</button></div><details style="margin-top:16px"><summary>舊版班表範圍（新規則啟用後不適用）</summary><div class="field"><label for="wfOrgScheduleScope">舊版組織班表範圍</label><select id="wfOrgScheduleScope">'+opts+'</select></div></details>'+(wfOrgNamedTarget()===null&&legacy>0?'<p class="muted">原相對範圍仍有效，首次儲存時請選擇新的可見層級。</p>':'')+'<div class="flex" style="margin-top:12px"><button type="button" class="btn primary" data-wf-org-scope-save>儲存組織層級</button></div>')+wfVisibilityPanel();
 }
 function wfOrgUnitPeople(members,unitId){
  const assigned=members.filter(m=>m.status==='active'&&(m.department_id===unitId||m.org_secondary_unit_ids?.includes(unitId)));
@@ -7041,6 +7126,10 @@ function wfEmployeeScheduleTabs(){
 }
 function wfEmployeeScheduleWeek(){const date=wfValidWeeklyDate(app.date)?app.date:today();return dayAdd(date,-((new Date(date+'T12:00:00Z').getUTCDay()+6)%7));}
 function wfTrialSharedSchedule(week,view){
+ if(view==='org'&&app.data.scheduleVisibility?.enabled){
+  const me=wfTrialEmployee(),ids=wfVisibilityMemberIds(app.data,me,app.data.scheduleVisibility.rules),units=app.data.departments||[],members=new Map(app.data.members.filter(m=>ids.has(m.id)).map(m=>[m.id,m])),from=Date.parse(week+'T00:00:00+08:00'),to=Date.parse(dayAdd(week,7)+'T00:00:00+08:00');
+  return {scope:0,label:'職位與組織可見權限',rows:(app.data.shifts||[]).filter(x=>members.has(x.member_id)&&x.status==='published'&&Date.parse(x.starts_at)<to&&Date.parse(x.ends_at)>from).map(x=>{const m=members.get(x.member_id);return {member_id:m.id,name:m.display_name,department:units.find(d=>d.id===m.department_id)?.name,branch:branch(x.branch_id)?.name,starts_at:x.starts_at,ends_at:x.ends_at};})};
+ }
  const me=wfTrialEmployee(),units=app.data.departments||[],target=view==='mine'?null:wfOrgNamedTarget(),scope=view==='mine'?-2:target??wfOrgScheduleScope(),allowed=new Set(),roots=[];
  if(scope>=0)for(const id of [me?.department_id,...(me?.org_secondary_unit_ids||[])]){
   const chain=wfOrgChain(id,units);const root=target!==null&&target>0?chain[target-1]:chain[Math.max(0,chain.length-1-scope)];
