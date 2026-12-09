@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {readFile,writeFile} from 'node:fs/promises';
 
 const pages='https://hub-google.github.io';
 const api='https://unapiwajmgqqtdkixaab.supabase.co';
@@ -551,7 +551,27 @@ export async function runAdminFeatureAcceptance({browser,account,company,foreign
     await only.check();
     assert.equal(await panel.getByRole('status').innerText(),'顯示 1 個有缺口的時段。');
     assert.equal(state.shiftReads,1);
-    await shot('21-admin-simulated-staffing-coverage',{target:panel,mask:[panel.locator('#wfStaffingBranch')]});
+    // The filter redraws the panel; do not keep an element handle during capture.
+    // Capture a fresh document rectangle without scrolling the replaced node.
+    const captureState=()=>panel.evaluate(node=>{
+      const r=node.getBoundingClientRect(),status=node.querySelector('[role="status"]');
+      return {
+        clip:{x:Math.floor(r.left+window.scrollX),y:Math.floor(r.top+window.scrollY),
+         width:Math.ceil(r.right+window.scrollX)-Math.floor(r.left+window.scrollX),
+         height:Math.ceil(r.bottom+window.scrollY)-Math.floor(r.top+window.scrollY)},
+        status:status?.textContent?.trim(),
+        shortage:[...node.querySelectorAll('tbody td')].slice(-3).map(cell=>cell.textContent?.trim())
+      };
+    });
+    const imageState=await captureState();
+    assert.equal(imageState.status,'顯示 1 個有缺口的時段。');
+    assert.deepEqual(imageState.shortage,['2','0','缺 2 人']);
+    assert.ok(imageState.clip.width>0&&imageState.clip.height>0);
+    const png=await p.screenshot({fullPage:true,clip:imageState.clip,animations:'disabled',
+      mask:[p.locator('#wfStaffingBranch')],maskColor});
+    assert.deepEqual(await captureState(),imageState,'Staffing evidence changed during capture');
+    assert.equal(state.shiftReads,1);
+    await writeFile(new URL('21-admin-simulated-staffing-coverage.png',out),png);
    }finally{guard.observed.staffing=null;}
   });
   await check('企業員工組織單位：兩個管理入口使用相同據點與跨據點範圍（唯讀，未儲存）',async()=>{
