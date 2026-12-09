@@ -234,6 +234,8 @@ try{
    await page.locator('[data-wf-org-level-remove="3"]').click();
    assert.equal(await levelInputs.count(),3);
    assert.equal(await page.locator('#wfOrgScheduleScope option[value="1"]').textContent(),'大區');
+   assert.equal(await page.locator('#wfOrgScheduleScope').isVisible(),false,'Legacy scope is intentionally collapsed');
+   await page.getByText('舊版班表範圍（新規則啟用後不適用）',{exact:true}).click();
    await page.locator('#wfOrgScheduleScope').selectOption('1');
    await page.locator('[data-wf-org-scope-save]').click();
    await page.waitForFunction(()=>{const r=JSON.parse(localStorage.getItem('wm_work_trial_v4')||'{}').attendanceRules;return r?.org_schedule_level===1&&JSON.stringify(r.org_level_names)===JSON.stringify(['大區','工作小隊','組']);});
