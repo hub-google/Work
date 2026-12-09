@@ -260,6 +260,21 @@ function wfTrialApply(data){
  data.departments=[...(data.departments||[]).filter(d=>!wfTrialSetup.orgDepartments.some(x=>x.id===d.id)),...wfTrialSetup.orgDepartments];
  wfTrialBalances(data);
 }
+// The trial stores the exact offer so consent cannot silently apply to an edited shift.
+function wfTrialSwapSlot(shift){
+ return {starts_at:shift.starts_at,ends_at:shift.ends_at,branch_id:shift.branch_id};
+}
+function wfTrialSwapPair(data,request,now=Date.now()){
+ const valid=(id,member,offered)=>{
+  const shift=(data.shifts||[]).find(s=>s.id===id);
+  return !!offered&&shift?.member_id===member&&shift.status==='published'&&Date.parse(shift.starts_at)>now&&Date.parse(shift.ends_at)>Date.parse(shift.starts_at)
+   &&['starts_at','ends_at','branch_id'].every(k=>offered[k]===shift[k])
+   &&(data.branches||[]).some(b=>b.id===shift.branch_id)?shift:null;
+ };
+ const from=valid(request.source_shift_id,request.member_id,request.swap_source_offer);
+ const to=valid(request.target_shift_id,request.target_member_id,request.swap_target_offer);
+ return from&&to&&from.id!==to.id&&from.member_id!==to.member_id?[from,to]:null;
+}
 function wfTrialSave(name,data,gpsConfig){
  if(name==='branch_gps'){
   if(!branch(data.branch_id))throw Error('請選擇示範門市');
@@ -344,12 +359,12 @@ async function demo(action='snapshot',data={}){
    const source=find('shifts',data.source_shift_id),target=find('shifts',data.target_shift_id),applicant=find('members',source.member_id),recipient=find('members',target.member_id);
    if(source.member_id===target.member_id||source.status!=='published'||target.status!=='published'||Date.parse(source.starts_at)<=Date.now()||Date.parse(target.starts_at)<=Date.now()||applicant.status!=='active'||recipient.status!=='active'||(wfIsEmployeeTrial()&&source.member_id!==wfTrialActor(d)?.id))throw Error('請選擇本人及另一位員工未開始的已發布班次');
    if(d.requests.some(r=>r.kind==='swap'&&r.status==='pending'&&[r.source_shift_id,r.target_shift_id].some(id=>id===source.id||id===target.id)))throw Error('該班次已有待審換班申請');
-   add('requests',{kind:'swap',member_id:source.member_id,target_member_id:target.member_id,reviewer_member_id:applicant.reports_to||null,source_shift_id:source.id,target_shift_id:target.id,starts_at:source.starts_at,ends_at:source.ends_at,status:'pending',reason:data.reason||'換班申請',created_at:now});
+   add('requests',{kind:'swap',member_id:source.member_id,target_member_id:target.member_id,reviewer_member_id:applicant.reports_to||null,source_shift_id:source.id,target_shift_id:target.id,swap_source_offer:wfTrialSwapSlot(source),swap_target_offer:wfTrialSwapSlot(target),starts_at:source.starts_at,ends_at:source.ends_at,status:'pending',reason:data.reason||'換班申請',created_at:now});
    add('notifications',{recipient_member_id:recipient.id,title:'待確認換班申請',body:applicant.display_name+' 邀請你交換班次。',created_at:now,read_at:null});break;
   }
   case 'swap_accept':{
    const r=find('requests',data.id);if(r.kind!=='swap'||r.status!=='pending'||r.target_accepted_at||(wfIsEmployeeTrial()&&r.target_member_id!==wfTrialActor(d)?.id))throw Error('只有被交換員工可確認待處理換班');
-   if(data.accepted===true){r.target_accepted_at=now;if(r.reviewer_member_id)add('notifications',{recipient_member_id:r.reviewer_member_id,title:'待審核換班申請',body:'被交換員工已同意。',created_at:now,read_at:null});}
+   if(data.accepted===true){if(!wfTrialSwapPair(d,r))throw Error('班次已變更或已開始，請原申請人重新提出');r.target_accepted_at=now;if(r.reviewer_member_id)add('notifications',{recipient_member_id:r.reviewer_member_id,title:'待審核換班申請',body:'被交換員工已同意。',created_at:now,read_at:null});}
    else{r.status='rejected';r.decision_note='被交換員工已拒絕';r.decided_at=now;}
    add('notifications',{recipient_member_id:r.member_id,title:'換班確認結果',body:data.accepted===true?'對方已同意，等待主管審核。':'對方已拒絕。',created_at:now,read_at:null});break;
   }
@@ -359,8 +374,8 @@ async function demo(action='snapshot',data={}){
    if(data.approved===true){
     if(!r.target_accepted_at)throw Error('被交換員工尚未同意');
     if(wfIsEmployeeTrial()&&!wfTrialReviewScope(d,recipient,'swap',actor))throw Error('核准換班必須同時具有雙方員工的審核權限');
-    const a=find('shifts',r.source_shift_id),b=find('shifts',r.target_shift_id);
-    if(a.member_id!==r.member_id||b.member_id!==r.target_member_id||a.status!=='published'||b.status!=='published'||Date.parse(a.starts_at)<=Date.now()||Date.parse(b.starts_at)<=Date.now())throw Error('班表已變更，請重新申請');
+    const pair=wfTrialSwapPair(d,r);if(!pair)throw Error('班表已變更或已開始，請重新申請');
+    const [a,b]=pair;
     const conflicts=(shift,member,except)=>d.shifts.some(x=>x.id!==except&&x.member_id===member&&x.status!=='cancelled'&&Date.parse(x.starts_at)<Date.parse(shift.ends_at)&&Date.parse(x.ends_at)>Date.parse(shift.starts_at));
     if(conflicts(a,b.member_id,b.id)||conflicts(b,a.member_id,a.id))throw Error('換班後與其他班表時間衝突');
     [a.member_id,b.member_id]=[b.member_id,a.member_id];a.updated_at=b.updated_at=now;
@@ -7240,12 +7255,26 @@ function wfTrialReviewScope(data,member,kind,actor){
 }
 function wfTrialReviewQueue(){
  const requests=(app.data.requests||[]).filter(r=>wfTrialCanReview(app.data,r));
- const rows=requests.map(r=>tr([personLabel(r.member_id),esc(kind(r.kind)),esc(taiStamp(r.starts_at)+' ～ '+taiStamp(r.ends_at)),esc(r.reason||'—'),status(r.status),r.status==='pending'?'<div class="flex">'+(r.kind!=='swap'||r.target_accepted_at&&wfTrialReviewScope(app.data,person(r.target_member_id),'swap',wfTrialEmployee())?'<button class="btn small primary" data-action="approve" data-id="'+esc(r.id)+'">核准</button>':'<span class="muted">'+(r.target_accepted_at?'無雙方審核權限':'等待對方同意')+'</span>')+'<button class="btn small danger" data-action="reject" data-id="'+esc(r.id)+'">駁回</button></div>':esc(r.decision_note||'已處理')]));
+ const rows=requests.map(r=>{
+  const swap=r.kind==='swap',canReviewBoth=!swap||wfTrialReviewScope(app.data,person(r.target_member_id),'swap',wfTrialEmployee());
+  const blocked=!swap?'':!wfTrialSwapPair(app.data,r)?'班次已變更或已開始':!r.target_accepted_at?'等待對方同意':!canReviewBoth?'無雙方審核權限':'';
+  const approve=blocked?'<span class="muted">'+blocked+'</span>':'<button class="btn small primary" data-action="approve" data-id="'+esc(r.id)+'">核准</button>';
+  return tr([personLabel(r.member_id),esc(kind(r.kind)),esc(taiStamp(r.starts_at)+' ～ '+taiStamp(r.ends_at)),esc(r.reason||'—'),status(r.status),r.status==='pending'?'<div class="flex">'+approve+'<button class="btn small danger" data-action="reject" data-id="'+esc(r.id)+'">駁回</button></div>':esc(r.decision_note||'已處理')]);
+ });
  $('appContent').innerHTML='<div class="cards">'+stat('待審件數',requests.filter(r=>r.status==='pending').length)+stat('已核准',requests.filter(r=>r.status==='approved').length)+stat('已駁回',requests.filter(r=>r.status==='rejected').length)+'</div>'+panel('我的簽核工作清單',table(['申請人','類型','期間','原因','狀態','操作'],rows)+'<p class="muted">僅顯示指派給你的下屬申請，不含本人或其他獨立體系的申請。</p>');
 }
 function wfTrialSwapConsentPanel(id){
- const rows=(app.data.requests||[]).filter(r=>r.kind==='swap'&&r.status==='pending'&&r.target_member_id===id).map(r=>tr([personLabel(r.member_id),esc(taiStamp(r.starts_at)),r.target_accepted_at?'已同意，待主管審核':'<div class="flex"><button class="btn small primary" data-extra="swapConsent" data-id="'+esc(r.id)+'">同意</button><button class="btn small danger" data-extra="swapDecline" data-id="'+esc(r.id)+'">拒絕</button></div>']));
- return rows.length?panel('等待我確認的換班',table(['申請人','原班次','狀態／操作'],rows)):'';
+ const slot=s=>esc(branch(s.branch_id)?.name||'—')+'｜'+esc(taiStamp(s.starts_at))+' ～ '+esc(taiStamp(s.ends_at));
+ const requests=(app.data.requests||[]).filter(r=>r.kind==='swap'&&r.status==='pending'&&r.target_member_id===id);
+ const cards=requests.map(r=>{
+  const pair=wfTrialSwapPair(app.data,r);
+  const detail=pair?'<p><strong>我原本的班次：</strong>'+slot(pair[1])+'</p><p><strong>交換後我會上的班次：</strong>'+slot(pair[0])+'</p>':'<p class="muted">班次已變更、已開始或無法確認原提案。請原申請人重新提出。</p>';
+  const actions=r.target_accepted_at
+   ?'<p class="muted">'+(pair?'已同意，待主管審核':'先前已同意，但此提案已失效，無法核准。')+'</p>'
+   :'<div class="flex">'+(pair?'<button type="button" class="btn small primary" data-extra="swapConsent" data-id="'+esc(r.id)+'">同意</button>':'')+'<button type="button" class="btn small danger" data-extra="swapDecline" data-id="'+esc(r.id)+'">拒絕</button></div>';
+  return '<section class="notice" data-wf-trial-swap-offer="'+esc(r.id)+'"><p><strong>申請人：</strong>'+personLabel(r.member_id)+'</p>'+detail+actions+'</section>';
+ });
+ return cards.length?panel('等待我確認的換班',cards.join('')):'';
 }
 function wfEmployeeTrialRender(){
  const me=wfTrialEmployee(),main=$('appContent');heading();
