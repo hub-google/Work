@@ -5,7 +5,7 @@ const pages='https://hub-google.github.io';
 const api='https://unapiwajmgqqtdkixaab.supabase.co';
 const readRpcs=new Set(['wm_list_leave_cancellations','wm_get_availability_policy',
  'wm_list_leave_amendments','wm_staff_wages','wm_leave_balances','wm_request_step_status',
- 'wm_org_list_delegations','wm_org_list_plans','wm_org_review_access','wm_org_snapshot','wm_org_pending_availability']);
+ 'wm_org_list_delegations','wm_org_list_plans','wm_org_review_access','wm_org_snapshot','wm_org_pending_availability','wm_get_schedule_visibility']);
 const month='2070-01';
 const leaveVersionDay='2069-11-15';
 const pairedPunchDay='2068-03-03';
