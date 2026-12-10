@@ -118,14 +118,20 @@ try{
    await tab('line');await p.locator('[data-trial-line="send"]').click();assert.ok((await p.locator('#appContent').innerText()).includes('本次模擬發送'));
    await tab('schedule');await p.locator('[data-wf-availability="cutoff"]').click();await p.locator('[name="p_cutoff_hours"]').fill('12');await p.locator('form[data-form="wf_availability_cutoff"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});assert.ok((await p.locator('#appContent').innerText()).includes('12 小時'));
    await tab('org');await p.locator('[data-org="department"]').first().click();await p.locator('form[data-form="wf_org_department"] [name="name"]').fill('示範部門');await p.locator('form[data-form="wf_org_department"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});assert.ok((await p.locator('#appContent').innerText()).includes('示範部門'));
-   await p.locator('[data-org="invite"]').first().click();await p.locator('[name="p_email"]').fill('demo@example.com');await p.locator('[name="p_name"]').fill('示範員工');await p.locator('form[data-form="wf_org_invite"] [type="submit"]').click();await p.getByText('示範邀請已建立',{exact:true}).waitFor();
+    assert.equal(await p.locator('[data-org="invite"]').count(),0,'Organization page must not invite employees');
+    await tab('employees');await p.locator('[data-org="invite"]').first().click();await p.locator('[name="p_email"]').fill('demo@example.com');await p.locator('[name="p_name"]').fill('示範員工');await p.locator('form[data-form="wf_org_invite"] [type="submit"]').click();await p.getByText('示範邀請已建立',{exact:true}).waitFor();
    await p.locator('#overlay [data-action="closeModal"]').last().click();
-   const unitCard=p.locator('.org-tree .org-surface').filter({has:p.getByRole('heading',{name:'示範部門',exact:true})}).first();
-   await unitCard.locator('[data-org="department"]').first().click();
+    const rootId=await p.evaluate(()=>JSON.parse(localStorage.getItem('wm_work_trial_v4')).departments.find(x=>x.name==='示範部門').id);
+    const treeMode=async(id,unitId)=>{await tab(id);const mode=p.locator('[data-org="manageMode"][data-id="tree"]');if(await mode.getAttribute('aria-pressed')!=='true')await mode.click();await p.locator('.wf-org-tabs [data-id="'+rootId+'"]').click();if(unitId!==rootId)await p.locator('.wf-org-tree-name[data-id="'+unitId+'"]').click();};
+    await treeMode('org',rootId);
+    await p.locator('.wf-org-detail [data-org="department"]').first().click();
    await p.locator('form[data-form="wf_org_department"] [name="name"]').fill('平行體系的下級');
-   await p.locator('form[data-form="wf_org_department"] [name="cross_location"]').check();
+    assert.equal(await p.locator('form[data-form="wf_org_department"] [name="cross_location"]').isChecked(),true);
    await p.locator('form[data-form="wf_org_department"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});
-   const child=p.locator('.org-tree .org-surface').filter({has:p.getByRole('heading',{name:'平行體系的下級',exact:true})}).first();
+    const childId=await p.evaluate(()=>JSON.parse(localStorage.getItem('wm_work_trial_v4')).departments.find(x=>x.name==='平行體系的下級').id);
+    await treeMode('employees',childId);
+    const child=p.locator('.wf-org-detail');
+    assert.equal(await child.locator('[data-org="editUnit"]').count(),0);
    await child.locator('[data-org="grantUnit"]').first().click();
    const grant=p.locator('form[data-form="wf_org_grant_unit"]');
    const chosen=await grant.locator('[name="p_member"]').inputValue();
@@ -142,12 +148,14 @@ try{
    const unit=before.departments.find(x=>x.name==='平行體系的下級');
    const member=before.members.find(x=>x.role==='employee'&&x.branch_id!==unit.branch_id)||before.members.find(x=>x.role==='employee');
    const payload={format:'work-org-v1',tenant_id:before.tenant.id,units:[],members:[{id:member.id,org_secondary_unit_ids:[unit.id]}]};
-   await download('[data-org="exportOrg"]','.json');
+    await treeMode('org',childId);
+    const openOrgSettings=async()=>{const settings=p.locator('.wf-org-settings');if(await settings.getAttribute('open')===null)await settings.locator('summary').first().click();};
+    await openOrgSettings();await download('[data-org="exportOrg"]','.json');
    await p.locator('[data-org="importOrg"]').click();
    await p.locator('form[data-form="wf_org_import"] textarea').fill(JSON.stringify(payload));
    p.once('dialog',d=>d.accept());await p.locator('form[data-form="wf_org_import"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});
    await p.waitForFunction(({member,unit})=>JSON.parse(localStorage.getItem('wm_work_trial_v4')).members.find(m=>m.id===member)?.org_secondary_unit_ids?.includes(unit),{member:member.id,unit:unit.id});
-   await p.locator('[data-org="delegation"]').click();
+   await openOrgSettings();await p.locator('[data-org="delegation"]').click();
    const delegate=p.locator('form[data-form="wf_org_delegation"]');
    await delegate.locator('[name="principal"]').selectOption(chosen);await delegate.locator('[name="delegate"]').selectOption(candidate);
    for(const cb of await delegate.locator('[name="kinds"]').all())await cb.uncheck();
@@ -155,9 +163,9 @@ try{
    await delegate.locator('[type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});
    await p.waitForFunction(()=>JSON.parse(localStorage.getItem('wm_work_trial_v4')).orgDelegations?.some(g=>g.kinds.length===1&&g.kinds[0]==='leave'&&!g.revoked_at));
    await snap(p,'org-advanced-delegation-matrix');
-   p.once('dialog',d=>d.accept());await p.locator('[data-org="revokeDelegate"]').first().click();
+   p.once('dialog',d=>d.accept());await openOrgSettings();await p.locator('[data-org="revokeDelegate"]').first().click();
    await p.waitForFunction(()=>JSON.parse(localStorage.getItem('wm_work_trial_v4')).orgDelegations?.some(g=>g.revoked_at));
-   await p.locator('[data-org="history"]').click();await p.locator('form[data-form="wf_org_history"] [type="submit"]').click();
+   await openOrgSettings();await p.locator('[data-org="history"]').click();await p.locator('form[data-form="wf_org_history"] [type="submit"]').click();
    await p.locator('#wfOrgHistoryResult').getByText('平行體系的下級',{exact:true}).waitFor();await snap(p,'org-history');
    await p.locator('#overlay [data-action="closeModal"]').first().click();
    await child.locator('[data-org="editUnit"]').click();
@@ -168,7 +176,7 @@ try{
    await edit.locator('[type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});
    await p.waitForFunction(()=>JSON.parse(localStorage.getItem('wm_work_trial_v4')).orgPlans?.some(x=>x.status==='pending'));
    assert.equal(await p.getByRole('heading',{name:'未來生效單位',exact:true}).count(),0);
-   await snap(p,'org-effective-plan');p.once('dialog',d=>d.accept());await p.locator('[data-org="cancelPlan"]').first().click();
+   await snap(p,'org-effective-plan');p.once('dialog',d=>d.accept());await openOrgSettings();await p.locator('[data-org="cancelPlan"]').first().click();
    await p.waitForFunction(()=>JSON.parse(localStorage.getItem('wm_work_trial_v4')).orgPlans?.some(x=>x.status==='cancelled'));
 
    await tab('schedule');await p.locator('[data-action="newTemplate"]').click();await p.locator('form[data-form="template"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});assert.ok((await p.locator('#appContent').innerText()).includes('示範班型'));
@@ -178,7 +186,7 @@ try{
    await tab('requests');await p.locator('[data-extra="newLeaveGrant"]').click();await p.locator('form[data-form="leave_grant"] [type="submit"]').click();await p.locator('#overlay').waitFor({state:'hidden'});
    await tab('periods');await p.locator('[data-action="monthPreview"]').click();await download('[data-action="monthExport"]','.csv');
    assert.deepEqual(errors,[]);assert.deepEqual(backend,[],'Trial must not use the server database');
-   await tab('org');assert.ok((await p.locator('#appContent').innerText()).includes('示範部門'));assert.ok((await p.locator('#appContent').innerText()).includes('demo@example.com'));
+   await tab('org');assert.ok((await p.locator('#appContent').innerText()).includes('示範部門'));await tab('employees');assert.ok((await p.locator('#appContent').innerText()).includes('demo@example.com'));
    const fresh=await browser.newContext();try{const other=await fresh.newPage();await other.goto(base+'admin/?view=trial');await other.waitForFunction(()=>document.querySelector('#connectionLabel')?.textContent==='資料已同步');await clickNav(other,'anomalies');assert.ok((await other.locator('#appContent').innerText()).includes('5 分鐘'));}finally{await fresh.close();}
    await snap(p,'trial-complete');
   }finally{await trial.close();}
