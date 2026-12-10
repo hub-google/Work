@@ -167,9 +167,27 @@ function wfTrialPersist(data){
  try{localStorage.setItem(wfTrialKey,JSON.stringify(wfTrialMemory));}catch{banner('瀏覽器無法保存本機資料，本次操作仍有效，關閉後可能遺失。',true);}
  wfTrialSetup.gps.clear();wfTrialSetup.attendance=null;wfTrialSetup.cutoff=null;wfTrialSetup.orgMembers.clear();wfTrialSetup.orgDepartments=[];
 }
+// Public landmark addresses for fictional trial workplaces; no affiliation implied.
+const wfTrialAddressExamples=[
+ {oldName:'台北總店',oldLat:25.033,oldLng:121.5654,name:'臺北市信義區信義路五段7號',latitude:25.033976,longitude:121.56453},
+ {oldName:'信義分店',oldLat:25.037,oldLng:121.565,name:'臺北市信義區市府路1號',latitude:25.037525,longitude:121.563782}
+];
+function wfTrialUpgradeAddresses(data){
+ if(data.trialAddressVersion===1)return false;
+ for(const example of wfTrialAddressExamples){
+  const candidates=(data.branches||[]).filter(b=>b.name===example.oldName);
+  if(candidates.length!==1)continue;
+  const b=candidates[0];
+  // Only change original example labels; retain user-configured coordinates.
+  b.name=example.name;
+  if(b.latitude===example.oldLat&&b.longitude===example.oldLng){b.latitude=example.latitude;b.longitude=example.longitude;}
+ }
+ data.trialAddressVersion=1;
+ return true;
+}
 function wfTrialSeed(){
  const tenant_id=DEMO_ID,stamp=(day,time)=>new Date(day+'T'+time+':00+08:00').toISOString(),row=x=>({id:crypto.randomUUID(),tenant_id,...x});
- const branches=[row({name:'台北總店',gps_required:true,latitude:25.033,longitude:121.5654,radius_m:200}),row({name:'信義分店',gps_required:false,latitude:25.037,longitude:121.565,radius_m:200})];
+ const branches=wfTrialAddressExamples.map((x,i)=>row({name:x.name,gps_required:i===0,latitude:x.latitude,longitude:x.longitude,radius_m:200}));
  const departments=[];
  const buildUnits=(n,names)=>{let parent=null;return names.map(name=>{const unit=row({branch_id:branches[n].id,name,parent_department_id:parent});departments.push(unit);parent=unit.id;return unit;});};
  const head=buildUnits(0,['總店營運處','總店營運部','總店服務組']),store=buildUnits(1,['門市營運處','門市營運部','信義服務組']);
@@ -233,9 +251,9 @@ function wfTrialSeedAnomalies(data){
 }
 function wfTrialRead(){
  // Same-browser enterprise and employee trials read the same saved workspace.
- try{const saved=JSON.parse(localStorage.getItem(wfTrialKey)||'null');if(saved?.tenant?.id===DEMO_ID&&saved.members?.length&&saved.branches?.length){wfTrialMemory=saved;wfOrgTrialCapture(saved);wfOrgTrialApplyDue(saved);return structuredClone(wfTrialSeedAnomalies(saved));}}catch{}
- if(wfTrialMemory){wfOrgTrialApplyDue(wfTrialMemory);return structuredClone(wfTrialMemory);}
- wfTrialPersist(wfTrialSeedAnomalies(wfTrialSeed()));return structuredClone(wfTrialMemory);
+ try{const saved=JSON.parse(localStorage.getItem(wfTrialKey)||'null');if(saved?.tenant?.id===DEMO_ID&&saved.members?.length&&saved.branches?.length){wfTrialMemory=saved;if(wfTrialUpgradeAddresses(saved))wfTrialPersist(saved);wfOrgTrialCapture(saved);wfOrgTrialApplyDue(saved);return structuredClone(wfTrialSeedAnomalies(saved));}}catch{}
+ if(wfTrialMemory){if(wfTrialUpgradeAddresses(wfTrialMemory))wfTrialPersist(wfTrialMemory);wfOrgTrialApplyDue(wfTrialMemory);return structuredClone(wfTrialMemory);}
+ const seed=wfTrialSeed();wfTrialUpgradeAddresses(seed);wfTrialPersist(wfTrialSeedAnomalies(seed));return structuredClone(wfTrialMemory);
 }
 function wfTrialBalances(data){
  const year=Number(today().slice(0,4));data.leaveBalances={};
@@ -2608,7 +2626,7 @@ function csvRows(text){
  return {rows,review,issues,duplicates,total:records.length};
 }
 function downloadCsv(){
- const branchName=app.data?.branches?.[0]?.name||'台北總店';
+ const branchName=app.data?.branches?.[0]?.name||wfTrialAddressExamples[0].name;
  const rows=[
   ['員工編號','姓名','分店','角色','聘僱類型'],
   ['CSV001','測試小華',branchName,'員工','正職'],
