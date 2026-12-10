@@ -5722,7 +5722,7 @@ function wfManageMemberActions(m){
 }
 function wfManageUnitTable(){
  const units=app.data?.departments||[],edit=wfOrgCanEdit();
- return wfManageTable(['組織名稱','上級單位','地址','操作'],units.map(u=>[esc(u.name),esc(units.find(p=>p.id===u.parent_department_id)?.name||'無（獨立體系）'),esc(branch(u.branch_id)?.name||'未設定'),edit?'<div class="wf-org-actions wf-manage-row-actions">'+wfManageButton('編輯','editUnit',u.id)+wfManageButton('移動','moveUnit',u.id)+wfManageButton('刪除','deleteUnit',u.id,'danger')+'</div>':'—']),'unit');
+ return wfManageTable(['組織名稱','上級單位','地址','操作'],units.map(u=>[esc(u.name),esc(units.find(p=>p.id===u.parent_department_id)?.name||'無'),esc(branch(u.branch_id)?.name||'未設定'),edit?'<div class="wf-org-actions wf-manage-row-actions">'+wfManageButton('編輯','editUnit',u.id)+wfManageButton('移動','moveUnit',u.id)+wfManageButton('刪除','deleteUnit',u.id,'danger')+'</div>':'—']),'unit');
 }
 function wfManageEmployeeTable(){
  const units=app.data?.departments||[],members=app.data?.members||[];
@@ -5940,7 +5940,7 @@ function wfDepartmentModal(parent='',id='',moveOnly=false){
  const all=app.data?.departments||[],unit=all.find(d=>d.id===id),p=all.find(d=>d.id===parent);
  const allowed=all.filter(d=>d.id!==id&&!wfOrgChain(d.id,all).some(x=>x.id===id));
  const selected=unit?unit.parent_department_id||'':parent;
- const parentOptions='<option value="">無（獨立體系）</option>'+allowed.map(d=>'<option value="'+esc(d.id)+'" '+(d.id===selected?'selected':'')+'>'+esc(wfOrgChain(d.id,all).map(x=>x.name).join(' / '))+'</option>').join('');
+ const parentOptions='<option value="">無</option>'+allowed.map(d=>'<option value="'+esc(d.id)+'" '+(d.id===selected?'selected':'')+'>'+esc(wfOrgChain(d.id,all).map(x=>x.name).join(' / '))+'</option>').join('');
  openModal(moveOnly?'移動組織單位':unit?'編輯組織單位':parent?'新增下級單位':'新增獨立體系',modalForm('wf_org_department',[
  {name:'p_unit',label:'',html:'<input type="hidden" name="p_unit" value="'+esc(id)+'">',wide:true},
  {name:'name',label:'組織單位名稱',wide:true,html:input('name','text',unit?.name||'','maxlength="60"')},
