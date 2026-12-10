@@ -1697,9 +1697,7 @@ reload(true);
    The publicly accessible controls below only operate the isolated fictional demo tenant. */
 TABS.inbox=['通知收件匣','查看班表異動及申請結果。'];
 TABS.periods=['月度工時與月結','查看實際打卡片段、月結紀錄與後續調整單。'];
-document.querySelector('#nav').insertAdjacentHTML('beforeend',
- '<button type="button" data-tab="inbox"><span>✉</span> 通知收件匣</button>'+
- '<button type="button" data-tab="periods"><span>▤</span> 月度工時與月結</button>');
+
 const originalRender=render;
 render=function(){
  if(app.data&&app.tab==='inbox'){showInbox();return;}
@@ -3302,8 +3300,7 @@ kind=function(v){
 
 /* PRD HR-ATT-05/08: server-produced anomalies, resolution SLA and rules. */
 TABS.anomalies=['出勤異常','檢查已完成班別的遲到、早退與缺卡；主管追蹤異常與補卡原因。'];
-document.querySelector('#nav').insertAdjacentHTML('beforeend',
- '<button type="button" data-tab="anomalies"><span>!</span> 出勤異常</button>');
+
 extraNames.add('attendance_scan');extraNames.add('attendance_resolve');extraNames.add('attendance_rule');extraNames.add('attendance_explain');
 app.anomalyFrom=dayAdd(today(),-7);
 app.anomalyThrough=today();
@@ -4559,8 +4556,7 @@ $('overlay').addEventListener('submit',e=>{
 
 /* HR-LINE-01..04: authenticated employee LINE binding and monitored deliveries. */
 TABS.line=['LINE 通知','綁定 LINE 帳號，查看通知發送狀況。'];
-document.querySelector('#nav').insertAdjacentHTML('beforeend',
- '<button type="button" data-tab="line"><span>▣</span> LINE 通知</button>');
+
 app.lineState=null;
 app.lineConfig=null;
 app.lineDelivery=null;
@@ -5441,27 +5437,6 @@ document.addEventListener('click',async e=>{
 });
 
 
-/* Keep original PRD tabs intact, but group them before the sidebar becomes scrollable. */
-(function organizeWorkforceMenu(){
- const nav=document.getElementById('nav');if(!nav)return;
- const original=[...nav.querySelectorAll('button[data-tab]')];
- const buttons=new Map(original.map(el=>[el.dataset.tab,el]));
- const groups=[
-  ['工作空間',['overview','schedule','punch']],
-  ['人員與假勤',['requests','approvals','employees','inbox']],
-  ['報表與營運',['reports','periods','anomalies','line','settings']]
- ];
- for(const [caption,tabs] of groups){
-  const section=document.createElement('div');section.className='nav-section';
-  section.textContent=caption;section.setAttribute('aria-hidden','true');
-  nav.appendChild(section);
-  for(const tab of tabs){const button=buttons.get(tab);if(button)nav.appendChild(button);}
- }
- // A future PRD tab stays visible even before its group is assigned.
- for(const button of original){if(!groups.some(group=>group[1].includes(button.dataset.tab)))nav.appendChild(button);}
- const active=nav.querySelector('button.active');
- if(active)active.setAttribute('aria-current','page');
-})();
 
 
 /* Workforce SaaS multi-company organization console (2026-11-06).
@@ -5469,10 +5444,6 @@ document.addEventListener('click',async e=>{
    invitations are authorized in authenticated PostgreSQL RPCs. */
 TABS.org=['組織管理','先建立組織單位及上下級關係，再於員工管理配置人員。'];
 (function installWorkforceOrgTab(){
- const nav=$('nav'), anchor=nav?.querySelector('[data-tab="employees"]');
- if(anchor&&!nav.querySelector('[data-tab="org"]')){
-  anchor.insertAdjacentHTML('afterend','<button type="button" data-tab="org"><span>♧</span> 組織管理</button>');
- }
  const label=document.createElement('span');
  label.className='top-identity';label.id='wfIdentity';label.hidden=true;label.setAttribute('aria-label','目前登入身分');
  const signIn=$('authBtn');signIn?.parentElement?.insertBefore(label,signIn);
@@ -7041,8 +7012,7 @@ const WF_ARCHIVE_TABLES=[
 const WF_ARCHIVE_PAGE_SIZE=500;
 const WF_ARCHIVE_MAX_ROWS=50000;
 TABS.backup=['企業營運資料匯出','由企業負責人或人資手動下載營運資料，供內部保存與稽核。'];
-document.querySelector('#nav').insertAdjacentHTML('beforeend',
- '<button type="button" data-tab="backup"><span>▣</span> 資料匯出</button>');
+
 app.archiveBusy=false;
 const wfBeforeArchiveRender=render;
 render=function(){
@@ -7242,47 +7212,23 @@ const wfAdminPanelTitles={
 const wfLineConfigurationPanels=new Set(['企業打卡規則','班型範本','門市最低人力需求','企業排班休息與工時規則','假別政策與生效版本','企業異常判定設定','LINE 通知中心']);
 const wfAdminNames={overview:'企業管理總覽',schedule:'排班設定',requests:'假別設定',anomalies:'出勤異常規則',line:'LINE 通知管理'};
 const wfLineNames={overview:'工作總覽',schedule:'班表',punch:'出勤打卡',requests:'差勤申請',approvals:'審核中心',inbox:'通知',line:'LINE 帳號綁定',reports:'工時紀錄',anomalies:'出勤異常'};
+// The menu structure and labels are rendered in each entry's HTML.
+// Only permissions, active state and group expansion change at runtime.
 function wfGroupSidebar(){
  const nav=$('nav');if(!nav)return;
- const buttons=[...nav.querySelectorAll('button[data-tab]')],byTab=new Map(buttons.map(b=>[b.dataset.tab,b]));
- const groups=wfMiniMode?[
-  ['我的工作',['schedule','punch','requests']],
-  ['團隊管理',['approvals']],
-  ['紀錄與設定',['inbox','reports','anomalies','line']]
- ]:[
-  ['組織與人員',['org','employees']],
-  ['排班與差勤',['schedule','punch','requests','approvals','settings','anomalies']],
-  ['報表與資料',['reports','periods','backup']],
-  ['通知與整合',['inbox','line']]
- ];
- if(!nav.dataset.wfGrouped){
-  nav.dataset.wfGrouped='true';nav.querySelectorAll('.nav-section').forEach(x=>x.remove());
-  if(byTab.has('overview'))nav.appendChild(byTab.get('overview'));
-  const used=new Set(['overview']);
-  for(const [label,tabs] of groups){
-   const detail=document.createElement('details');detail.className='wf-menu-group';detail.open=true;
-   const summary=document.createElement('summary');summary.textContent=label;summary.style.cssText='cursor:pointer;padding:9px 8px;font-weight:700;color:inherit;font-size:13px;border-radius:6px';
-   const children=document.createElement('div');children.style.cssText='margin:0 0 4px 12px;padding-left:6px;border-left:1px solid var(--wm-line,#d8d5df)';
-   for(const tab of tabs){const btn=byTab.get(tab);if(btn){children.appendChild(btn);used.add(tab);}}
-   detail.append(summary,children);nav.appendChild(detail);
-  }
-  for(const btn of buttons)if(!used.has(btn.dataset.tab))nav.appendChild(btn);
- }
  const changed=nav.dataset.wfGroupedTab!==app.tab;
  for(const group of nav.querySelectorAll('.wf-menu-group')){
   const items=[...group.querySelectorAll('button[data-tab]')];group.hidden=!items.some(b=>!b.hidden);
   if(changed&&items.some(b=>b.dataset.tab===app.tab&&!b.hidden))group.open=true;
  }
  nav.dataset.wfGroupedTab=app.tab;
- for(const b of buttons){if(b.dataset.tab===app.tab)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}
+ for(const b of nav.querySelectorAll('button[data-tab]')){if(b.dataset.tab===app.tab)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}
 }
 function wfSurfaceMenu(){
  const allowed=wfSurfaceTabs(),nav=$('nav');
  for(const btn of nav.querySelectorAll('button[data-tab]')){
   const tab=btn.dataset.tab;btn.hidden=!allowed.has(tab);
   btn.classList.toggle('active',tab===app.tab);
-  const label=(wfMiniMode?wfLineNames:wfAdminNames)[tab]||TABS[tab]?.[0];
-  if(label&&!btn.dataset.surfaceNamed){for(const node of [...btn.childNodes])if(node.nodeType===3)node.remove();btn.insertBefore(document.createTextNode(' '+label+' '),btn.querySelector('i')||null);btn.dataset.surfaceNamed='1';}
  }
  wfGroupSidebar();
  const names=wfMiniMode?wfLineNames:wfAdminNames;
