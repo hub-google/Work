@@ -7090,7 +7090,7 @@ function wfGroupSidebar(){
   ['團隊管理',['approvals']],
   ['紀錄與設定',['inbox','reports','anomalies','line']]
  ]:[
-  ['組織與人員',['org','employees']],
+  ['組織與人員',['employees','org']],
   ['排班與差勤',['schedule','punch','requests','approvals','settings','anomalies']],
   ['報表與資料',['reports','periods','backup']],
   ['通知與整合',['inbox','line']]
