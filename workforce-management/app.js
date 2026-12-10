@@ -5828,7 +5828,7 @@ async function wfOrgAdvancedSubmit(form,f,grants){
 
 function wfOrgView(){
  const edit=wfOrgCanEdit(),title=app.data?.tenant?.name||'我的企業';
- heading(edit?'<button type="button" class="btn primary" data-org="department">＋ 新增獨立體系</button>':'');
+ heading(edit?'<button type="button" class="btn" data-org="addresses">地址管理</button> <button type="button" class="btn primary" data-org="department">＋ 新增獨立體系</button>':'');
  const units=app.data?.departments||[],members=app.data?.members||[],active=members.filter(m=>m.status==='active');
  $('appContent').innerHTML='<div class="org-surface"><div class="org-section-head"><div><h2>'+esc(title)+' · 組織圖</h2><p>'+units.filter(u=>!u.parent_department_id).length+' 個獨立體系 · '+units.length+' 個組織單位 · '+active.length+' 位在職人員</p></div></div>'+wfOrgChart()+'</div>'+(edit?'<details class="wf-org-settings"><summary>組織權限及進階管理</summary>'+wfOrgScheduleSettings()+wfOrgAdvancedPanel()+'</details>':'')+(app.mode==='demo'&&(app.data.trialInvites||[]).length?panel('邀請紀錄',table(['姓名','Email','狀態'],app.data.trialInvites.map(i=>tr([esc(i.name),esc(i.email),'待加入'])))):'');
 }
@@ -5880,10 +5880,28 @@ function wfDepartmentModal(parent='',id='',moveOnly=false){
  openModal(moveOnly?'移動組織單位':unit?'編輯組織單位':parent?'新增下級單位':'新增獨立體系',modalForm('wf_org_department',[
  {name:'p_unit',label:'',html:'<input type="hidden" name="p_unit" value="'+esc(id)+'">',wide:true},
  {name:'name',label:'組織單位名稱',wide:true,html:input('name','text',unit?.name||'','maxlength="60"')},
- {name:'branch_id',label:'地址（GPS 打卡位置）',wide:true,html:'<select id="branch_id" name="branch_id"><option value="">未設定地址</option>'+options(app.data.branches||[],x=>x.name,unit?.branch_id||'')+'</select><p class="muted">地址與組織隸屬分開。可在打卡規則管理地址及座標。</p>'},
+ {name:'branch_id',label:'地址（GPS 打卡位置）',wide:true,html:'<select id="branch_id" name="branch_id"><option value="">未設定地址</option>'+options(app.data.branches||[],x=>x.name,unit?.branch_id||'')+'</select><p class="muted">地址與組織隸屬分開。可在組織圖右上角「地址管理」自行新增地址及設定座標。</p>'},
  {name:'parent_department_id',label:'上級單位',wide:true,html:'<select id="parent_department_id" name="parent_department_id">'+parentOptions+'</select>'},
- {name:'cross_location',label:'',html:'<input name="cross_location" type="checkbox" hidden checked>'},wfOrgEffectiveField()
+ {name:'cross_location',label:'',html:'<input name="cross_location" type="checkbox" hidden '+(!unit||unit.cross_location?'checked':'')+'>'},wfOrgEffectiveField()
  ],'儲存單位'));const form=$('overlay').querySelector('form');for(const name of ['p_unit','cross_location'])form.elements.namedItem(name)?.closest('.field')?.setAttribute('hidden','');if(moveOnly){for(const name of ['name','branch_id'])form.elements.namedItem(name)?.closest('.field')?.setAttribute('hidden','');}
+}
+function wfOrgAddressList(){
+ if(!wfOrgCanEdit())throw Error('沒有地址管理權限');
+ const rows=(app.data.branches||[]).map(b=>tr([esc(b.name),b.latitude==null||b.longitude==null?'未設定':esc(b.latitude+', '+b.longitude),b.gps_required?'強制定位':'未強制','<button type="button" class="btn small" data-org="addressEdit" data-id="'+esc(b.id)+'">編輯</button>']));
+ openModal('地址管理','<p class="muted">地址及 GPS 座標用於工作據點；調整共用地址會同步影響使用該地址的員工及單位。</p>'+table(['地址／既有據點名稱','座標','GPS 打卡','操作'],rows)+'<div class="modal-actions"><button type="button" class="btn" data-action="closeModal">關閉</button><button type="button" class="btn primary" data-org="addressEdit">＋ 新增地址</button></div>');
+}
+function wfOrgAddressEdit(id=''){
+ if(!wfOrgCanEdit())throw Error('沒有地址管理權限');
+ const b=id?branch(id):null;if(id&&!b)throw Error('找不到地址');
+ openModal(b?'編輯地址':'新增地址',modalForm('wf_org_address',[
+ {name:'p_branch',label:'',wide:true,html:'<input type="hidden" name="p_branch" value="'+esc(id)+'">'},
+ {name:'name',label:'地址',wide:true,html:'<input id="name" name="name" required maxlength="120" value="'+esc(b?.name||'')+'" placeholder="請輸入實際地址">'},
+ {name:'gps_required',label:'強制 GPS 打卡',wide:true,html:selectField('gps_required','<option value="false" '+(!b?.gps_required?'selected':'')+'>否</option><option value="true" '+(b?.gps_required?'selected':'')+'>是</option>')},
+ {name:'latitude',label:'緯度',html:input('latitude','number',b?.latitude??'','min="-90" max="90" step="any"')},
+ {name:'longitude',label:'經度',html:input('longitude','number',b?.longitude??'','min="-180" max="180" step="any"')},
+ {name:'radius_m',label:'允許打卡半徑（公尺）',wide:true,html:input('radius_m','number',b?.radius_m??200,'min="30" max="5000" step="1" required')}
+ ],'儲存地址')+'<p class="muted">輸入地址不會自動產生座標。強制 GPS 打卡前必須填入正確緯度與經度。</p>');
+ $('overlay').querySelector('[name="p_branch"]')?.closest('.field')?.setAttribute('hidden','');
 }
 function wfOrgDeleteModal(id){
  if(!wfOrgCanEdit())throw Error('沒有組織設定權限');
@@ -5934,6 +5952,8 @@ document.addEventListener('click',async event=>{
   if(b.dataset.org==='unassigned'){wfOrgSelection.unassigned=true;wfOrgView();return;}
   if(b.dataset.org==='moveUnit'){wfDepartmentModal('',b.dataset.id,true);return;}
   if(b.dataset.org==='unitGps'){showGpsSettings(b.dataset.id);return;}
+  if(b.dataset.org==='addresses'){wfOrgAddressList();return;}
+  if(b.dataset.org==='addressEdit'){wfOrgAddressEdit(b.dataset.id||'');return;}
   if(b.dataset.org==='invite')wfInviteModal(b.dataset.unit||'');
   else if(b.dataset.org==='edit')wfEditModal(b.dataset.id);
   else if(b.dataset.org==='department')wfDepartmentModal(b.dataset.parent||'');
@@ -5959,7 +5979,14 @@ $('overlay').addEventListener('submit',async event=>{
  const f=Object.fromEntries(new FormData(form).entries());
  const grants=wfOrgGrantPayload(form,f);
  try{
-  if(form.dataset.form==='wf_org_delete_rehome'){
+  if(form.dataset.form==='wf_org_address'){
+    const name=String(f.name||'').trim();if(!name||name.length>120)throw Error('請輸入有效地址');
+    const config=wfBranchGpsConfig(f);if(config.error)throw Error(config.error.message);
+    if(app.mode==='demo'){const d=wfTrialRead(),existing=d.branches.find(b=>b.id===f.p_branch);if(f.p_branch&&!existing)throw Error('找不到地址');if(d.branches.some(b=>b.id!==f.p_branch&&b.name===name))throw Error('地址名稱已存在');if(existing)Object.assign(existing,{name,...config.values});else d.branches.push({id:crypto.randomUUID(),tenant_id:DEMO_ID,name,...config.values});wfTrialPersist(d);}
+    else{const workspace=wfWorkspaceScope();if(f.p_branch){if(!branch(f.p_branch))throw Error('找不到地址');await call('/rest/v1/wm_branches?id=eq.'+encodeURIComponent(f.p_branch)+'&tenant_id=eq.'+encodeURIComponent(app.tenantId),'PATCH',{name,...config.values},app.token);}else await call('/rest/v1/wm_branches','POST',{tenant_id:app.tenantId,name,...config.values},app.token);if(workspace!==wfWorkspaceScope())return;}
+    closeModal();await reload(true);banner('地址已儲存');wfOrgAddressList();return;
+   }
+   if(form.dataset.form==='wf_org_delete_rehome'){
     if(app.mode!=='demo'){await action('org_delete_unit',{unit:f.p_unit});return;}
     const d=wfTrialRead(),id=f.p_unit,target=f.target||null,unit=d.departments.find(u=>u.id===id);if(!unit||target&&(!d.departments.some(u=>u.id===target)||wfOrgChain(target,d.departments).some(u=>u.id===id)))throw Error('無效的移動目標');
     const dest=d.departments.find(u=>u.id===target);if(dest&&!dest.cross_location&&d.members.some(m=>m.department_id===id&&m.branch_id!==dest.branch_id))throw Error('目標單位仍限制據點，請選擇其他單位或未分配');
@@ -5969,7 +5996,7 @@ $('overlay').addEventListener('submit',async event=>{
    }
    if(await wfOrgAdvancedSubmit(form,f,grants))return;
   if(form.dataset.form==='wf_org_department'){
-   await action('org_save_unit',{unit:f.p_unit||null,name:f.name,branch:f.branch_id,parent:f.parent_department_id||null,cross:form.elements.namedItem('cross_location').checked});return;
+   await action('org_save_unit',{unit:f.p_unit||null,name:f.name,branch:f.branch_id,parent:f.parent_department_id||null,cross:!f.branch_id||form.elements.namedItem('cross_location').checked});return;
   }
   if(form.dataset.form==='wf_org_grant_unit'){
    const member=person(f.p_member),unit=(app.data.departments||[]).find(x=>x.id===f.p_unit);if(!member||!unit||!['employee','manager'].includes(member.role)||member.status!=='active')throw Error('請選擇有效主管及單位');
