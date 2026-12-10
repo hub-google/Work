@@ -8,7 +8,7 @@ if(path.basename(root)!=="workforce-management")throw Error("Run from workforce-
 const out=path.join(root,"dist");
 await rm(out,{recursive:true,force:true});
 for(const sub of ['admin','mini','employee'])await mkdir(path.join(out,sub),{recursive:true});
-const common=["app.js","swap-sync.js","style.css","brand.svg"];
+const common=["app.js","swap-sync.js","style.css","brand.svg","address-lookup.mjs","address-engine.mjs"];
 for(const file of ["index.html","style.css","brand.svg"])await copyFile(path.join(root,file),path.join(out,file));
 for(const file of common)await copyFile(path.join(root,file),path.join(out,"admin",file));
 await copyFile(path.join(root,"admin","index.html"),path.join(out,"admin","index.html"));
