@@ -261,12 +261,19 @@ test('HR sidebar remains usable with expanded PRD sections on desktop and mobile
  assert.match(css,/\.sidebar nav\{[^}]*overflow-y:auto/);
  assert.match(css,/\.sidebar \.sidebar-foot\{[^}]*flex:0 0 auto/);
  assert.match(css,/@media \(max-width:760px\)\{[^}]*100dvh/);
- assert.match(src,/organizeWorkforceMenu/);
- for(const tab of ['overview','schedule','punch','requests','approvals','employees','reports',
-  'inbox','periods','anomalies','line','settings']) {
-  assert.match(src,new RegExp("'"+tab+"'"));
+ assert.doesNotMatch(src,/organizeWorkforceMenu|nav\.dataset\.wfGrouped=|nav\.appendChild\(/);
+ for(const [entry,tabs] of [
+  ['admin',['overview','org','employees','schedule','requests','settings','anomalies','reports','periods','backup','line']],
+  ['employee',['overview','schedule','punch','requests','approvals','inbox','reports','anomalies','line']],
+  ['mini',['overview','schedule','punch','requests','approvals','inbox','reports','anomalies','line']]
+ ]){
+  const page=readFileSync(new URL('../'+entry+'/index.html',import.meta.url),'utf8');
+  assert.match(page,/<nav id="nav"/);
+  assert.match(page,/<details class="wf-menu-group"/);
+  assert.match(page,/class="wf-menu-children"/);
+  assert.doesNotMatch(page,/員工與分店/);
+  assert.deepEqual([...page.matchAll(/data-tab="([^"]+)"/g)].map(m=>m[1]),tabs);
  }
- assert.match(html,/<nav id="nav"/);
 });
 
 test('real Auth onboarding uses safe minimal-response inserts without exposing private wage columns',()=>{
