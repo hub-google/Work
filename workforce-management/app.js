@@ -5678,11 +5678,35 @@ function wfManageMode(tab=app.tab){
 }
 function wfManageModeBar(tab){
  const mode=wfManageMode(tab);
- return '<div class="wf-manage-switch" role="group" aria-label="編輯模式">'+['table','tree'].map(x=>'<button type="button" class="wf-manage-mode'+(mode===x?' active':'')+'" aria-pressed="'+(mode===x)+'" data-org="manageMode" data-id="'+x+'">'+(x==='table'?'<svg aria-hidden="true" viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="12" rx="1.5"/><path d="M3 8h14M3 12h14M8 4v12"/></svg>表格':'<svg aria-hidden="true" viewBox="0 0 20 20"><rect x="7" y="2" width="6" height="5" rx="1"/><rect x="2" y="13" width="6" height="5" rx="1"/><rect x="12" y="13" width="6" height="5" rx="1"/><path d="M10 7v3M5 13v-3h10v3"/></svg>組織圖')+'</button>').join('')+'</div>';
+ return '<div class="wf-manage-switch" role="group" aria-label="編輯模式">'+['table','tree'].map(x=>'<button type="button" class="wf-manage-mode'+(mode===x?' active':'')+'" aria-pressed="'+(mode===x)+'" data-org="manageMode" data-id="'+x+'">'+(x==='table'?'<svg aria-hidden="true" viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="12" rx="1.5"/><path d="M3 8h14M3 12h14M8 4v12"/></svg>表格':'<svg aria-hidden="true" viewBox="0 0 20 20"><rect x="7" y="2" width="6" height="5" rx="1"/><rect x="2" y="13" width="6" height="5" rx="1"/><rect x="12" y="13" width="6" height="5" rx="1"/><path d="M10 7v3M5 13v-3h10v3"/></svg>圖形')+'</button>').join('')+'</div>';
 }
 function wfManageHeader(tab,title,summary,edit){
  const create=tab==='org'?'department':'invite',label=tab==='org'?'新增組織':'新增員工';
- return '<header class="wf-manage-header"><div class="wf-manage-heading"><h2>'+esc(title)+'</h2><p>'+esc(summary)+'</p></div><div class="wf-manage-top-actions">'+(edit&&tab==='org'?'<button type="button" class="btn wf-manage-address" data-org="addresses">地址管理</button>':'')+(edit?'<button type="button" class="btn primary wf-manage-add" data-org="'+create+'">＋ '+label+'</button>':'')+'</div></header><div class="wf-manage-toolbar">'+wfManageModeBar(tab)+(tab==='employees'&&edit?'<button type="button" class="wf-manage-link" data-org="addresses">工作地址設定</button>':'')+'</div>';
+ return '<header class="wf-manage-header wf-manage-header-inline"><div class="wf-manage-heading"><h2>'+esc(title)+'</h2><p>'+esc(summary)+'</p></div>'+wfManageModeBar(tab)+'<div class="wf-manage-top-actions"><button type="button" class="btn wf-manage-full" data-org="fullChart"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M8 3H3v5m9-5h5v5M3 12v5h5m9-5v5h-5"/></svg>完整組織圖</button>'+(edit?'<button type="button" class="btn wf-manage-address" data-org="addresses">'+(tab==='org'?'地址管理':'工作地址設定')+'</button><button type="button" class="btn primary wf-manage-add" data-org="'+create+'">＋ '+label+'</button>':'')+'</div></header>';
+}
+function wfFullOrgChartHTML(){
+ const units=app.data?.departments||[],members=(app.data?.members||[]).filter(m=>m.status==='active'),ids=new Set(units.map(u=>u.id)),byParent=new Map(),byUnit=new Map(),managed=new Map(),seen=new Set();
+ for(const u of units){const p=ids.has(u.parent_department_id)?u.parent_department_id:null;if(!byParent.has(p))byParent.set(p,[]);byParent.get(p).push(u);}
+ for(const m of members){for(const id of new Set([m.department_id,...(m.org_secondary_unit_ids||[])])){if(!ids.has(id))continue;if(!byUnit.has(id))byUnit.set(id,[]);byUnit.get(id).push(m);}if(m.role==='manager')for(const id of new Set(m.org_managed_unit_ids||[])){if(!ids.has(id))continue;if(!managed.has(id))managed.set(id,[]);managed.get(id).push(m);}}
+ const person=(m,label)=>'<li><strong>'+esc(m.display_name)+'</strong><span>'+esc([label,m.job_title].filter(Boolean).join(' · '))+'</span></li>';
+ function node(u){
+  if(seen.has(u.id))return '';seen.add(u.id);
+  const leads=managed.get(u.id)||[],leadIds=new Set(leads.map(m=>m.id)),assigned=(byUnit.get(u.id)||[]).filter(m=>!leadIds.has(m.id)),children=(byParent.get(u.id)||[]).map(node).filter(Boolean);
+  return '<li class="wf-full-org-node"><article class="wf-full-org-card"><h3>'+esc(u.name)+'</h3><ul>'+leads.map(m=>person(m,'主管')).join('')+assigned.map(m=>person(m,m.department_id===u.id?'':'兼任')).join('')+'</ul>'+(!leads.length&&!assigned.length?'<p>尚無人員</p>':'')+'</article>'+(children.length?'<ul class="wf-full-org-children">'+children.join('')+'</ul>':'')+'</li>';
+ }
+ const forests=(byParent.get(null)||[]).map(node);for(const u of units)if(!seen.has(u.id))forests.push(node(u));
+ const unassigned=members.filter(m=>!ids.has(m.department_id)&&!(m.org_secondary_unit_ids||[]).some(id=>ids.has(id)));
+ return '<div class="wf-full-org-canvas"><ul class="wf-full-org-forest">'+forests.join('')+'</ul>'+(!units.length?'<p class="wf-org-empty">尚未建立組織</p>':'')+(unassigned.length?'<article class="wf-full-org-card wf-full-org-unassigned"><h3>未分配組織人員</h3><ul>'+unassigned.map(m=>person(m,'')).join('')+'</ul></article>':'')+'</div>';
+}
+function wfOpenFullOrgChart(){
+ const units=app.data?.departments||[],members=(app.data?.members||[]).filter(m=>m.status==='active');
+ openModal('完整組織圖','<div class="wf-full-org-toolbar"><span class="muted">'+units.length+' 個組織單位 · '+members.length+' 位在職員工</span><div class="wf-org-actions"><button type="button" class="btn small" data-org="chartZoomOut" aria-label="縮小">−</button><span id="wfFullOrgZoom">100%</span><button type="button" class="btn small" data-org="chartZoomIn" aria-label="放大">＋</button><button type="button" class="btn small" data-org="chartZoomReset">重設</button></div></div><div class="wf-full-org-scroll" tabindex="0" aria-label="完整組織圖，可上下左右捲動">'+wfFullOrgChartHTML()+'</div>');
+ const modal=$('overlay').querySelector('.modal');modal?.classList.add('wf-full-org-modal');modal?.querySelector('.wf-full-org-scroll')?.focus();
+}
+function wfFullOrgZoom(action){
+ const canvas=$('overlay').querySelector('.wf-full-org-canvas'),label=$('wfFullOrgZoom');if(!canvas||!label)return;
+ const old=Number(canvas.dataset.zoom)||100,next=action==='chartZoomReset'?100:Math.min(160,Math.max(30,old+(action==='chartZoomIn'?10:-10)));
+ canvas.dataset.zoom=String(next);canvas.style.zoom=String(next/100);label.textContent=next+'%';
 }
 function wfManageTable(headers,rows,kind){
  return '<div class="table-wrap wf-manage-table-wrap"><table class="data-table wf-manage-table wf-manage-'+kind+'-table"><thead><tr>'+headers.map(h=>'<th scope="col">'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.map(row=>'<tr>'+row.map((cell,i)=>'<td data-label="'+esc(headers[i])+'">'+cell+'</td>').join('')+'</tr>').join(''):'<tr><td colspan="'+headers.length+'" class="wf-manage-empty">目前沒有資料</td></tr>')+'</tbody></table></div>';
@@ -5987,6 +6011,8 @@ document.addEventListener('click',async event=>{
  event.preventDefault();event.stopPropagation();
  try{
   if(await wfOrgAdvancedClick(b))return;
+  if(b.dataset.org==='fullChart'){if(['org','employees'].includes(app.tab))wfOpenFullOrgChart();return;}
+  if(['chartZoomOut','chartZoomIn','chartZoomReset'].includes(b.dataset.org)){wfFullOrgZoom(b.dataset.org);return;}
   if(b.dataset.org==='manageMode'){if(!['org','employees'].includes(app.tab)||!['table','tree'].includes(b.dataset.id))return;wfManageMode();wfManageModes[app.tab]=b.dataset.id;wfManageRedraw();return;}
   if(b.dataset.org==='selectUnit'){wfOrgSelect(b.dataset.id);wfManageRedraw();return;}
   if(b.dataset.org==='toggleTree'){const c=wfOrgSelection.collapsed,id=b.dataset.id;c.has(id)?c.delete(id):c.add(id);wfManageRedraw();return;}
