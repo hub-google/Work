@@ -5678,8 +5678,17 @@ function wfManageMode(tab=app.tab){
 }
 function wfManageModeBar(tab){
  const mode=wfManageMode(tab);
- return '<div class="wf-org-actions" style="margin:0 0 16px" aria-label="編輯模式">'+['table','tree'].map(x=>'<button type="button" class="btn '+(mode===x?'primary':'')+'" aria-pressed="'+(mode===x)+'" data-org="manageMode" data-id="'+x+'">'+(x==='table'?'表格模式':'組織圖模式')+'</button>').join('')+'</div>';
+ return '<div class="wf-manage-switch" role="group" aria-label="編輯模式">'+['table','tree'].map(x=>'<button type="button" class="wf-manage-mode'+(mode===x?' active':'')+'" aria-pressed="'+(mode===x)+'" data-org="manageMode" data-id="'+x+'">'+(x==='table'?'<svg aria-hidden="true" viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="12" rx="1.5"/><path d="M3 8h14M3 12h14M8 4v12"/></svg>表格':'<svg aria-hidden="true" viewBox="0 0 20 20"><rect x="7" y="2" width="6" height="5" rx="1"/><rect x="2" y="13" width="6" height="5" rx="1"/><rect x="12" y="13" width="6" height="5" rx="1"/><path d="M10 7v3M5 13v-3h10v3"/></svg>組織圖')+'</button>').join('')+'</div>';
 }
+function wfManageHeader(tab,title,summary,edit){
+ const create=tab==='org'?'department':'invite',label=tab==='org'?'新增組織':'新增員工';
+ return '<header class="wf-manage-header"><div class="wf-manage-heading"><h2>'+esc(title)+'</h2><p>'+esc(summary)+'</p></div><div class="wf-manage-top-actions">'+(edit&&tab==='org'?'<button type="button" class="btn wf-manage-address" data-org="addresses">地址管理</button>':'')+(edit?'<button type="button" class="btn primary wf-manage-add" data-org="'+create+'">＋ '+label+'</button>':'')+'</div></header><div class="wf-manage-toolbar">'+wfManageModeBar(tab)+(tab==='employees'&&edit?'<button type="button" class="wf-manage-link" data-org="addresses">工作地址設定</button>':'')+'</div>';
+}
+function wfManageTable(headers,rows,kind){
+ return '<div class="table-wrap wf-manage-table-wrap"><table class="data-table wf-manage-table wf-manage-'+kind+'-table"><thead><tr>'+headers.map(h=>'<th scope="col">'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.map(row=>'<tr>'+row.map((cell,i)=>'<td data-label="'+esc(headers[i])+'">'+cell+'</td>').join('')+'</tr>').join(''):'<tr><td colspan="'+headers.length+'" class="wf-manage-empty">目前沒有資料</td></tr>')+'</tbody></table></div>';
+}
+function wfManageSub(value){return '<small class="wf-manage-sub">'+esc(value)+'</small>';}
+
 function wfManageRedraw(){if(app.tab==='org')wfOrgView();else if(app.tab==='employees')render();}
 function wfManageButton(label,op,id='',extra=''){return '<button type="button" class="btn small '+extra+'" data-org="'+op+'" data-id="'+esc(id)+'">'+label+'</button>';}
 function wfManageCanEditMember(m){return wfOrgCanEdit()&&m.role!=='owner'&&(role()==='owner'||m.role!=='hr');}
@@ -5689,17 +5698,18 @@ function wfManageMemberActions(m){
 }
 function wfManageUnitTable(){
  const units=app.data?.departments||[],edit=wfOrgCanEdit();
- return table(['組織名稱','上級單位','地址','操作'],units.map(u=>tr([esc(u.name),esc(units.find(p=>p.id===u.parent_department_id)?.name||'無（獨立體系）'),esc(branch(u.branch_id)?.name||'未設定'),edit?'<div class="wf-org-actions">'+wfManageButton('編輯','editUnit',u.id)+wfManageButton('移動','moveUnit',u.id)+wfManageButton('刪除','deleteUnit',u.id,'danger')+'</div>':'—'])));
+ return wfManageTable(['組織名稱','上級單位','地址','操作'],units.map(u=>[esc(u.name),esc(units.find(p=>p.id===u.parent_department_id)?.name||'無（獨立體系）'),esc(branch(u.branch_id)?.name||'未設定'),edit?'<div class="wf-org-actions wf-manage-row-actions">'+wfManageButton('編輯','editUnit',u.id)+wfManageButton('移動','moveUnit',u.id)+wfManageButton('刪除','deleteUnit',u.id,'danger')+'</div>':'—']),'unit');
 }
 function wfManageEmployeeTable(){
  const units=app.data?.departments||[],members=app.data?.members||[];
- return table(['姓名','員工編號','所屬組織','職位','直屬主管','工作地址','角色','聘僱型態','狀態','操作'],members.map(m=>tr([esc(m.display_name),esc(m.employee_code||'—'),esc(wfOrgChain(m.department_id,units).map(u=>u.name).join(' / ')||'未分配'),esc(m.job_title||'未設定'),esc(members.find(x=>x.id===m.reports_to)?.display_name||'—'),esc(branch(m.branch_id)?.name||'—'),esc(WF_ROLES[m.role]||m.role),esc(wfEmploymentLabel(m.employment_type)),status(m.status),wfManageMemberActions(m)||'—'])));
+ return wfManageTable(['姓名／編號','所屬組織','職位／角色','直屬主管','工作地址','狀態','操作'],members.map(m=>[esc(m.display_name)+wfManageSub(m.employee_code||'—'),esc(units.find(u=>u.id===m.department_id)?.name||'未分配')+wfManageSub(wfOrgChain(m.department_id,units).slice(0,-1).map(u=>u.name).join(' / ')),esc(m.job_title||'未設定')+wfManageSub(WF_ROLES[m.role]||m.role),esc(members.find(x=>x.id===m.reports_to)?.display_name||'—'),esc(branch(m.branch_id)?.name||'—'),status(m.status)+wfManageSub(wfEmploymentLabel(m.employment_type)),wfManageMemberActions(m)||'—']),'employee');
 }
+
 function wfManageEmployeeView(){
  const edit=wfOrgCanEdit(),members=app.data?.members||[],content=$('appContent');
  const keep=[...content.querySelectorAll('.panel')].filter(p=>['員工 CSV 批次匯入','員工跨店支援授權'].includes(p.querySelector('.section-title h2')?.textContent.trim()));
- heading(edit?'<button type="button" class="btn" data-org="addresses">地址管理</button> <button type="button" class="btn primary" data-org="invite">＋ 新增員工</button>':'');
- content.innerHTML='<div class="org-surface"><div class="org-section-head"><div><h2>員工管理</h2><p>'+members.length+' 位員工 · '+members.filter(m=>m.status==='active').length+' 位在職</p></div></div>'+wfManageModeBar('employees')+(wfManageMode('employees')==='tree'?wfOrgChart(true):wfManageEmployeeTable())+'</div>';
+ heading();
+ content.innerHTML='<div class="org-surface wf-manage-panel">'+wfManageHeader('employees','員工管理',members.length+' 位員工 · '+members.filter(m=>m.status==='active').length+' 位在職',edit)+(wfManageMode('employees')==='tree'?wfOrgChart(true):wfManageEmployeeTable())+'</div>';
  if(edit&&keep.length){const d=document.createElement('details');d.className='wf-org-settings';d.innerHTML='<summary>批次匯入及跨店支援</summary>';d.append(...keep);content.append(d);}
  if(app.mode==='demo'&&(app.data.trialInvites||[]).length)content.insertAdjacentHTML('beforeend',panel('邀請紀錄',table(['姓名','Email','狀態'],app.data.trialInvites.map(i=>tr([esc(i.name),esc(i.email),'待加入'])))));
 }
@@ -5859,8 +5869,8 @@ async function wfOrgAdvancedSubmit(form,f,grants){
 
 function wfOrgView(){
  const edit=wfOrgCanEdit(),title=app.data?.tenant?.name||'我的企業',units=app.data?.departments||[];
- heading(edit?'<button type="button" class="btn" data-org="addresses">地址管理</button> <button type="button" class="btn primary" data-org="department">＋ 新增組織單位</button>':'');
- $('appContent').innerHTML='<div class="org-surface"><div class="org-section-head"><div><h2>'+esc(title)+' · 組織管理</h2><p>'+units.filter(u=>!u.parent_department_id).length+' 個獨立體系 · '+units.length+' 個組織單位</p></div></div>'+wfManageModeBar('org')+(wfManageMode('org')==='tree'?wfOrgChart(false):wfManageUnitTable())+'</div>'+(edit?'<details class="wf-org-settings"><summary>組織權限及進階管理</summary>'+wfOrgScheduleSettings()+wfOrgAdvancedPanel()+'</details>':'');
+ heading();
+ $('appContent').innerHTML='<div class="org-surface wf-manage-panel">'+wfManageHeader('org','組織管理',units.filter(u=>!u.parent_department_id).length+' 個獨立體系 · '+units.length+' 個組織單位',edit)+(wfManageMode('org')==='tree'?wfOrgChart(false):wfManageUnitTable())+'</div>'+(edit?'<details class="wf-org-settings"><summary>組織權限及進階管理</summary>'+wfOrgScheduleSettings()+wfOrgAdvancedPanel()+'</details>':'');
 }
 function wfOrgManagerFields(member=null){
  const units=app.data?.departments||[],selected=member?.org_managed_unit_ids,explicit=Array.isArray(selected)||!member;
