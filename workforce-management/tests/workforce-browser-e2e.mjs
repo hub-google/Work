@@ -8,7 +8,7 @@ const source=await readFile(new URL('../app.js',import.meta.url),'utf8');
 const api=source.match(/const API='([^']+)'/)?.[1];
 const key=source.match(/const KEY='([^']+)'/)?.[1];
 assert.ok(api&&key?.startsWith('sb_publishable_'));
-const site=new URL(process.env.WORKFORCE_URL||'https://hub-google.github.io/Work/');
+const site=new URL(process.env.WORKFORCE_URL||'https://lab-google.github.io/Work/');
 site.searchParams.set('view','trial');
 const output=new URL('../e2e-artifacts/',import.meta.url);
 await mkdir(output,{recursive:true});

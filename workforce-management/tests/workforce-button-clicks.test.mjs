@@ -28,7 +28,7 @@ function createHarness(){
   addEventListener(type,handler){const key='document:'+type;registered.set(key,[...(registered.get(key)||[]),handler]);},
   head:{appendChild(){}},body:{appendChild(){}}
  };
- const origin='https://hub-google.github.io';
+ const origin='https://lab-google.github.io';
  const loc={origin,href:origin+'/LINE/workforce/',pathname:'/LINE/workforce/',search:'',hash:''};
  const storage={getItem:()=>null,setItem(){},removeItem(){}};
  const fakeFetch=()=>new Promise(()=>{}); // Never access or mutate Supabase in a UI test.

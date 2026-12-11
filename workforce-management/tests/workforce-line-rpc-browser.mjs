@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {chromium} from 'playwright';
 import {ORG_QA_USERS,ORG_QA_COMPANY,ORG_QA_COMPANY_B} from './org-qa-accounts.mjs';
-const base=process.env.WORK_TEST_BASE||'https://hub-google.github.io/Work/';
+const base=process.env.WORK_TEST_BASE||'https://lab-google.github.io/Work/';
 const out=new URL('../line-rpc-artifacts/',import.meta.url);
 await mkdir(out,{recursive:true});
 const results=[],browser=await chromium.launch({headless:true});

@@ -67,9 +67,9 @@
 
 | 環境 | Endpoint URL |
 |---|---|
-| Developing | https://hub-google.github.io/Work/mini/?line_env=developing |
-| Review | https://hub-google.github.io/Work/mini/?line_env=review |
-| Published | https://hub-google.github.io/Work/mini/?line_env=published |
+| Developing | https://lab-google.github.io/Work/mini/?line_env=developing |
+| Review | https://lab-google.github.io/Work/mini/?line_env=review |
+| Published | https://lab-google.github.io/Work/mini/?line_env=published |
 
 - 不復原舊 LINE 專案網站、不改 release、不使用其他 OA 憑證。新 Work Pages 真實 Chromium 驗收通過；LINE 手機內首次登入、GPS、請假、主管審核仍須在端點更新後驗收。未聲稱手機實機通過。
 
@@ -79,4 +79,4 @@ LINE Developers 三個 Endpoint 已直接指向 Work；舊 LINE gh-pages 的兩�
 
 ## 2026-12-07 電腦版直接連結（最新入口策略）
 
-員工主要入口為 https://hub-google.github.io/Work/employee/ ，可從電腦或手機直接開啟，不要求 LINE MINI App、QR Code 或 LINE 身分驗證。員工邀請及門市打卡連結亦改為普通 HTTPS；門市 QR 僅選用，不取消原企業定位或權限政策。原 MINI App 保留為既有連結相容入口，不再是員工主入口。LINE 電腦版不支援官方喚起聊天室 URL scheme 或圖文選單；一般連結在瀏覽器操作，LINE 通知功能保留。
+員工主要入口為 https://lab-google.github.io/Work/employee/ ，可從電腦或手機直接開啟，不要求 LINE MINI App、QR Code 或 LINE 身分驗證。員工邀請及門市打卡連結亦改為普通 HTTPS；門市 QR 僅選用，不取消原企業定位或權限政策。原 MINI App 保留為既有連結相容入口，不再是員工主入口。LINE 電腦版不支援官方喚起聊天室 URL scheme 或圖文選單；一般連結在瀏覽器操作，LINE 通知功能保留。

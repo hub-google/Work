@@ -39,13 +39,13 @@ test('Cloudflare Work /mini/ is recognized as MINI and chooses Published, while 
   ['https://work.monsterport.com/mini/',true,'published'],
   ['https://work.monsterport.com/mini/index.html',true,'published'],
   ['https://work.monsterport.com/mini/?line_env=review',true,'review'],
-  ['https://hub-google.github.io/Work/',false,'developing'],
-  ['https://hub-google.github.io/Work/mini/',true,'developing'],
-  ['https://hub-google.github.io/Work/mini/?line_env=published',true,'published'],
-  ['https://hub-google.github.io/Work/employee/?tab=punch',true,'developing'],
-  ['https://hub-google.github.io/LINE/workforce/?mini=1',false,'developing'],
-  ['https://hub-google.github.io/LINE/workforce-mini/?line_env=review',false,'review'],
-  ['https://hub-google.github.io/LINE/workforce-mini/?line_env=published',false,'published'],
+  ['https://lab-google.github.io/Work/',false,'developing'],
+  ['https://lab-google.github.io/Work/mini/',true,'developing'],
+  ['https://lab-google.github.io/Work/mini/?line_env=published',true,'published'],
+  ['https://lab-google.github.io/Work/employee/?tab=punch',true,'developing'],
+  ['https://lab-google.github.io/LINE/workforce/?mini=1',false,'developing'],
+  ['https://lab-google.github.io/LINE/workforce-mini/?line_env=review',false,'review'],
+  ['https://lab-google.github.io/LINE/workforce-mini/?line_env=published',false,'published'],
   ['https://example.com/LINE/workforce/?mini=1',false,'developing'],
  ]){
   const location=new URL(url);
@@ -96,13 +96,13 @@ test('Password recovery goes to the correct Work origin and never enables public
  assert.ok(start>=0&&end>start);
  const callback=new Function('wfMiniMode','wfAdminMode','location',client.slice(start,end)+';return wfAuthReturnUrl();');
  for(const [url,mini,admin] of [
-  ['https://hub-google.github.io/Work/?view=register',false,false],
-  ['https://hub-google.github.io/Work/employee/?tab=punch',true,false],
-  ['https://hub-google.github.io/Work/mini/',true,false],
-  ['https://hub-google.github.io/Work/admin/',false,true],
+  ['https://lab-google.github.io/Work/?view=register',false,false],
+  ['https://lab-google.github.io/Work/employee/?tab=punch',true,false],
+  ['https://lab-google.github.io/Work/mini/',true,false],
+  ['https://lab-google.github.io/Work/admin/',false,true],
   ['https://work.monsterport.com/mini/',true,false]
  ]){
-  const expected=url.includes('github.io')?'https://hub-google.github.io/Work/?view=login':'https://work.monsterport.com/?view=login';
+  const expected=url.includes('github.io')?'https://lab-google.github.io/Work/?view=login':'https://work.monsterport.com/?view=login';
   assert.equal(callback(mini,admin,{href:url}),expected);
  }
  assert.ok(client.includes("'/auth/v1/signup?redirect_to='+encodeURIComponent(wfAuthReturnUrl())"));

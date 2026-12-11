@@ -62,7 +62,7 @@ function makeConnect({mode='real',token='supabase-jwt',lineLoggedIn=true,employe
   'initializeWFMini','loadLineSdk','location','banner','refreshLineStatus','wfEmployeeMode',
   'let wfMiniMenuContext="";async function wfSyncMiniMenu(){}'+bindingFragment+';return connectWorkforceLine;');
  const connect=make(app,true,'review',lineEndpoint,async()=>liff,async()=>liff,
-  {href:'https://hub-google.github.io/LINE/workforce-mini/?line_env=review'},
+  {href:'https://lab-google.github.io/LINE/workforce-mini/?line_env=review'},
   message=>banners.push(message),async()=>{calls.push({action:'refresh_status'});},employeeMode);
  return {connect,calls,login,banners};
 }
@@ -90,5 +90,5 @@ test('Missing MINI session fails closed; ordinary employee portal may redirect t
  await connect();
  assert.equal(calls.filter(x=>x.action==='bind').length,0);
  assert.equal(login.length,1);
- assert.equal(login[0].redirectUri,'https://hub-google.github.io/LINE/workforce-mini/?line_env=review');
+ assert.equal(login[0].redirectUri,'https://lab-google.github.io/LINE/workforce-mini/?line_env=review');
 });

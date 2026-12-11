@@ -7,7 +7,7 @@ import path from 'node:path';
 import {spawn} from 'node:child_process';
 
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-const BASE='https://hub-google.github.io/Work/';
+const BASE='https://lab-google.github.io/Work/';
 
 function chromePath(){
  return [process.env.CHROME_BIN,

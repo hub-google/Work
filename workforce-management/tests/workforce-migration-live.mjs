@@ -3,7 +3,7 @@ import {mkdir,writeFile} from 'node:fs/promises';
 import {chromium} from 'playwright';
 import {runAdminFeatureAcceptance} from './workforce-admin-pages-acceptance.mjs';
 import {ORG_QA_USERS,ORG_QA_COMPANY,ORG_QA_COMPANY_B} from './org-qa-accounts.mjs';
-const base='https://hub-google.github.io/Work/';
+const base='https://lab-google.github.io/Work/';
 const out=new URL('../migration-artifacts/',import.meta.url);
 await mkdir(out,{recursive:true});
 const results=[];

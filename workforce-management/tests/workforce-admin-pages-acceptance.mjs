@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile,writeFile} from 'node:fs/promises';
 
-const pages='https://hub-google.github.io';
+const pages='https://lab-google.github.io';
 const api='https://unapiwajmgqqtdkixaab.supabase.co';
 const readRpcs=new Set(['wm_list_leave_cancellations','wm_get_availability_policy',
  'wm_list_leave_amendments','wm_staff_wages','wm_leave_balances','wm_request_step_status',
