@@ -1,7 +1,7 @@
 // Uses the public Address project's versioned government doorplate data.
-// Normalization engine vendored from hub-google/Address web/engine.mjs blob 5a898359c77884a7a42fc619a9d32a1c36253e60.
+// Normalization engine vendored from lab-google/Address web/engine.mjs blob 5a898359c77884a7a42fc619a9d32a1c36253e60.
 import {prepare,queryBuckets,matchWithAliases,reviewCoordinate,coordinateKey} from './address-engine.mjs';
-const BASE='https://hub-google.github.io/Address/data/';
+const BASE='https://lab-google.github.io/Address/data/';
 async function json(path){const r=await fetch(BASE+path,{cache:'no-cache',credentials:'omit',signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('Address data unavailable');return r.json();}
 let ready,shards=new Map();
 async function meta(){if(!ready)ready=(async()=>{const m=await json('manifest.json');m.admin=await json('admin.json');if(m.quality_flags_sha256){const q=await json('quality-review.json?v='+encodeURIComponent(m.quality_flags_sha256));if(q.generated_at!==m.generated_at||q.points?.length!==m.coordinate_review_count)throw Error('Coordinate quality version mismatch');m.reviewPoints=new Set(q.points.map(([lat,lon])=>coordinateKey(lat,lon)));}return m;})().catch(e=>{ready=null;throw e;});return ready;}
