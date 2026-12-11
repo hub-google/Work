@@ -566,7 +566,7 @@ test('Schedule editing is separately authorized from review and delegated approv
 
 test('work locations have one dedicated admin navigation page and preserve edit permissions',()=>{
  const html=readFileSync(new URL('../admin/index.html',import.meta.url),'utf8');
- assert.match(html,/組織與人員<\/summary>[^]*?data-tab="locations"[^]*?地點管理<\/button><\/div><\/details>/);
+ assert.match(html,/組織與人員<\/summary><div class="wf-menu-children"><button type="button" data-tab="locations">[^]*?地點管理<\/button><button type="button" data-tab="org"/);
  assert.doesNotMatch(src,/class="btn wf-manage-address"/);
  assert.match(src,/if\(wfOrgCanEdit\(\)\)setup\.push\('locations'\)/);
  assert.match(src,/if\(app\.data&&app\.tab==='locations'\)wfOrgAddressList\(\)/);
