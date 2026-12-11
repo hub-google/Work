@@ -263,7 +263,7 @@ test('HR sidebar remains usable with expanded PRD sections on desktop and mobile
  assert.match(css,/@media \(max-width:760px\)\{[^}]*100dvh/);
  assert.doesNotMatch(src,/organizeWorkforceMenu|nav\.dataset\.wfGrouped=|nav\.appendChild\(/);
  for(const [entry,tabs] of [
-  ['admin',['overview','org','employees','schedule','requests','settings','anomalies','reports','periods','backup','line']],
+  ['admin',['overview','org','employees','locations','schedule','requests','settings','anomalies','reports','periods','backup','line']],
   ['employee',['overview','schedule','punch','requests','approvals','inbox','reports','anomalies','line']],
   ['mini',['overview','schedule','punch','requests','approvals','inbox','reports','anomalies','line']]
  ]){
@@ -561,4 +561,14 @@ test('Schedule editing is separately authorized from review and delegated approv
  const a=src.indexOf('function wfCanEditSchedule()'),b=src.indexOf('function wfCanReview(',a);
  const helper=(role,allowed)=>new Function('manager','role','wfMyMember',src.slice(a,b)+';return wfCanEditSchedule();')(()=>['manager','hr','owner'].includes(role),()=>role,()=>({org_schedule_write_enabled:allowed}));
  assert.equal(helper('manager',false),false);assert.equal(helper('manager',true),true);assert.equal(helper('owner',false),true);assert.equal(helper('employee',true),false);
+});
+
+
+test('work locations have one dedicated admin navigation page and preserve edit permissions',()=>{
+ const html=readFileSync(new URL('../admin/index.html',import.meta.url),'utf8');
+ assert.match(html,/組織與人員<\/summary>[^]*?data-tab="locations"[^]*?地點管理<\/button><\/div><\/details>/);
+ assert.doesNotMatch(src,/class="btn wf-manage-address"/);
+ assert.match(src,/if\(wfOrgCanEdit\(\)\)setup\.push\('locations'\)/);
+ assert.match(src,/if\(app\.data&&app\.tab==='locations'\)wfOrgAddressList\(\)/);
+ assert.match(src,/function wfOrgAddressList\(\)\{[^]*?data-org="addressEdit"[^]*?新增地點/);
 });

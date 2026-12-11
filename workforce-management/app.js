@@ -5443,6 +5443,7 @@ document.addEventListener('click',async e=>{
    The page only presents rows made visible by server-side RLS. All edits and
    invitations are authorized in authenticated PostgreSQL RPCs. */
 TABS.org=['組織管理','先建立組織單位及上下級關係，再於員工管理配置人員。'];
+TABS.locations=['地點管理','集中管理工作地址、座標及 GPS 打卡設定。'];
 (function installWorkforceOrgTab(){
  const label=document.createElement('span');
  label.className='top-identity';label.id='wfIdentity';label.hidden=true;label.setAttribute('aria-label','目前登入身分');
@@ -5671,7 +5672,7 @@ function wfManageModeBar(tab){
 }
 function wfManageHeader(tab,title,summary,edit){
  const create=tab==='org'?'department':'invite',label=tab==='org'?'新增組織':'新增員工';
- return '<header class="wf-manage-header wf-manage-header-inline"><div class="wf-manage-heading"><h2>'+esc(title)+'</h2><p>'+esc(summary)+'</p></div>'+wfManageModeBar(tab)+'<div class="wf-manage-top-actions"><button type="button" class="btn wf-manage-full" data-org="fullChart"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M8 3H3v5m9-5h5v5M3 12v5h5m9-5v5h-5"/></svg>完整組織圖</button>'+(edit?'<button type="button" class="btn wf-manage-address" data-org="addresses">'+(tab==='org'?'地址管理':'工作地址設定')+'</button><button type="button" class="btn primary wf-manage-add" data-org="'+create+'">＋ '+label+'</button>':'')+'</div></header>';
+ return '<header class="wf-manage-header wf-manage-header-inline"><div class="wf-manage-heading"><h2>'+esc(title)+'</h2><p>'+esc(summary)+'</p></div>'+wfManageModeBar(tab)+'<div class="wf-manage-top-actions"><button type="button" class="btn wf-manage-full" data-org="fullChart"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M8 3H3v5m9-5h5v5M3 12v5h5m9-5v5h-5"/></svg>完整組織圖</button>'+(edit?'<button type="button" class="btn primary wf-manage-add" data-org="'+create+'">＋ '+label+'</button>':'')+'</div></header>';
 }
 function wfFullOrgChartHTML(){
  const units=app.data?.departments||[],members=(app.data?.members||[]).filter(m=>m.status==='active'),ids=new Set(units.map(u=>u.id)),byParent=new Map(),byUnit=new Map(),managed=new Map(),seen=new Set();
@@ -5933,16 +5934,17 @@ function wfDepartmentModal(parent='',id='',moveOnly=false){
  openModal(moveOnly?'移動組織單位':unit?'編輯組織單位':parent?'新增下級單位':'新增獨立體系',modalForm('wf_org_department',[
  {name:'p_unit',label:'',html:'<input type="hidden" name="p_unit" value="'+esc(id)+'">',wide:true},
  {name:'name',label:'組織單位名稱',wide:true,html:input('name','text',unit?.name||'','maxlength="60"')},
- {name:'branch_id',label:'地點名稱',wide:true,html:'<select id="branch_id" name="branch_id"><option value="">無</option>'+options(app.data.branches||[],wfLocationLabel,unit?.branch_id||'')+'</select><p class="muted">地址與組織隸屬分開。可在組織圖右上角「地址管理」自行新增地址及設定座標。</p>'},
+ {name:'branch_id',label:'地點名稱',wide:true,html:'<select id="branch_id" name="branch_id"><option value="">無</option>'+options(app.data.branches||[],wfLocationLabel,unit?.branch_id||'')+'</select><p class="muted">地址與組織隸屬分開。可在左側「地點管理」新增地址及設定座標。</p>'},
  {name:'parent_department_id',label:'上級單位',wide:true,html:'<select id="parent_department_id" name="parent_department_id">'+parentOptions+'</select>'},
  {name:'cross_location',label:'',html:'<input name="cross_location" type="checkbox" hidden '+(!unit||unit.cross_location?'checked':'')+'>'},wfOrgEffectiveField()
  ],'儲存單位'));const form=$('overlay').querySelector('form');for(const name of ['p_unit','cross_location'])form.elements.namedItem(name)?.closest('.field')?.setAttribute('hidden','');if(moveOnly){for(const name of ['name','branch_id'])form.elements.namedItem(name)?.closest('.field')?.setAttribute('hidden','');}
 }
 function wfOrgAddressList(){
- if(!wfOrgCanEdit())throw Error('沒有地址管理權限');
- const rows=(app.data.branches||[]).map(b=>[esc(b.name),esc(b.address||'未設定'),esc(b.longitude??'—'),esc(b.latitude??'—'),b.gps_required?'強制定位':'未強制','<button type="button" class="btn small" data-org="addressEdit" data-id="'+esc(b.id)+'">編輯</button>']);
- openModal('地址管理','<p class="muted">地點名稱及地址分開管理；所有關聯員工與組織同步使用同一地點資料。</p>'+wfManageTable(['地點名稱','地點地址','經度','緯度','GPS 打卡','操作'],rows,'location')+'<div class="modal-actions"><button type="button" class="btn" data-action="closeModal">關閉</button><button type="button" class="btn primary" data-org="addressEdit">＋ 新增地點</button></div>');
- $('overlay').querySelector('.modal')?.classList.add('wf-location-list-modal');
+ heading();
+ if(!wfOrgCanEdit()){$('appContent').innerHTML=panel('地點管理','<p>沒有地點管理權限。</p>');return;}
+ const branches=app.data.branches||[];
+ const rows=branches.map(b=>[esc(b.name),esc(b.address||'未設定'),esc(b.longitude??'—'),esc(b.latitude??'—'),b.gps_required?'強制定位':'未強制','<button type="button" class="btn small" data-org="addressEdit" data-id="'+esc(b.id)+'">編輯</button>']);
+ $('appContent').innerHTML='<div class="org-surface wf-manage-panel"><header class="wf-manage-header wf-manage-header-inline"><div class="wf-manage-heading"><h2>地點管理</h2><p>'+branches.length+' 個地點</p></div><div class="wf-manage-top-actions"><button type="button" class="btn primary wf-manage-add" data-org="addressEdit">＋ 新增地點</button></div></header>'+wfManageTable(['地點名稱','地點地址','經度','緯度','GPS 打卡','操作'],rows,'location')+'</div>';
 }
 // Only load map assets when the workplace editor is opened.
 var wfLocationMap=null,wfLeafletReady=null;
@@ -6085,7 +6087,7 @@ document.addEventListener('click',async event=>{
   if(b.dataset.org==='unassigned'){wfOrgSelection.unassigned=true;wfManageRedraw();return;}
   if(b.dataset.org==='moveUnit'){wfDepartmentModal('',b.dataset.id,true);return;}
   if(b.dataset.org==='unitGps'){showGpsSettings(b.dataset.id);return;}
-  if(b.dataset.org==='addresses'){wfOrgAddressList();return;}
+  if(b.dataset.org==='addresses'){if(wfOrgCanEdit())setTab('locations');return;}
   if(b.dataset.org==='addressEdit'){wfOrgAddressEdit(b.dataset.id||'');return;}
   if(b.dataset.org==='lookupAddress'){await wfLookupLocation(b);return;}
   if(b.dataset.org==='invite')wfInviteModal(b.dataset.unit||'');
@@ -6118,7 +6120,7 @@ $('overlay').addEventListener('submit',async event=>{
     const config=wfBranchGpsConfig(f);if(config.error)throw Error(config.error.message);
     if(app.mode==='demo'){const d=wfTrialRead(),existing=d.branches.find(b=>b.id===f.p_branch);if(f.p_branch&&!existing)throw Error('找不到地址');if(d.branches.some(b=>b.id!==f.p_branch&&b.name===name))throw Error('地址名稱已存在');if(existing)Object.assign(existing,{name,address,...config.values});else d.branches.push({id:crypto.randomUUID(),tenant_id:DEMO_ID,name,address,...config.values});wfTrialPersist(d);}
     else{const workspace=wfWorkspaceScope();if(f.p_branch){if(!branch(f.p_branch))throw Error('找不到地址');await call('/rest/v1/wm_branches?id=eq.'+encodeURIComponent(f.p_branch)+'&tenant_id=eq.'+encodeURIComponent(app.tenantId),'PATCH',{name,address:address||null,...config.values},app.token);}else await call('/rest/v1/wm_branches','POST',{tenant_id:app.tenantId,name,address:address||null,...config.values},app.token);if(workspace!==wfWorkspaceScope())return;}
-    closeModal();await reload(true);banner('地址已儲存');wfOrgAddressList();return;
+    closeModal();await reload(true);banner('地點已儲存');return;
    }
    if(form.dataset.form==='wf_org_delete_rehome'){
     if(app.mode!=='demo'){await action('org_delete_unit',{unit:f.p_unit});return;}
@@ -6198,6 +6200,7 @@ render=function(){
   identity.title=app.data?.tenant?.name||'';
  }
  if(app.data&&app.tab==='org')wfOrgView();
+ if(app.data&&app.tab==='locations')wfOrgAddressList();
  if(app.data&&app.tab==='approvals'&&app.mode==='real'){
   for(const btn of $('appContent').querySelectorAll('[data-action="approve"],[data-action="reject"]')){
    const request=(app.data.requests||[]).find(r=>r.id===btn.dataset.id);
@@ -7198,6 +7201,7 @@ function wfSurfaceTabs(){
  if(wfAdminMode){
   if(!manages)return new Set();
   const setup=['overview','employees','org','schedule','requests','reports','settings','anomalies','line','periods'];
+  if(wfOrgCanEdit())setup.push('locations');
   if(app.mode==='real'&&['owner','hr'].includes(role()))setup.push('backup');
   return new Set(setup);
  }

@@ -37,6 +37,17 @@ async function auditWorkspace(page,prefix){
   if(mobile)await page.locator('#menuToggle').click();
   await clickNav(page,id);
   await page.waitForFunction(id=>document.querySelector('#nav button.active')?.dataset.tab===id&&document.querySelector('#appContent')?.children.length>0,id);
+  if(['org','employees'].includes(id))assert.equal(await page.locator('#appContent .wf-manage-address, #appContent [data-org="addresses"]').count(),0);
+  if(id==='locations'){
+   assert.equal(await page.locator('#appContent .wf-manage-location-table').count(),1);
+   await page.locator('#appContent [data-org="addressEdit"]:not([data-id])').click();
+   const form=page.locator('#overlay form[data-form="wf_org_address"]');
+   await form.waitFor({state:'visible'});
+   for(const field of ['name','address','longitude','latitude','gps_required','radius_m'])assert.equal(await form.locator('[name="'+field+'"]').count(),1);
+   await snap(page,'ui-'+prefix+'-locations-editor');
+   await page.locator('#overlay [data-action="closeModal"]').first().click();
+   await page.locator('#overlay').waitFor({state:'hidden'});
+  }
   await page.evaluate(()=>window.scrollTo(0,0));
   if(mobile)await page.waitForFunction(()=>!document.querySelector('.sidebar').classList.contains('open')&&document.querySelector('.sidebar').getBoundingClientRect().right<=1);
   await page.mouse.move(page.viewportSize().width-4,page.viewportSize().height-4);
