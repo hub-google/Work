@@ -687,8 +687,8 @@ function punch(){
  const history=table(['時間（台灣）','類型','來源'],punches.map(x=>tr([taiStamp(x.punched_at),esc(kind(x.kind)),esc(wfPunchSourceLabel(x.source))])));
  const disabled=app.mode==='real'&&(!own||navigator.onLine===false);
  const buttons=wfVisiblePunchKinds().map(k=>'<button type="button" data-action="clock" data-kind="'+k+'" class="btn '+(k==='IN'?'primary':'')+'" '+(disabled?'disabled':'')+'>'+esc(kind(k))+'打卡</button>').join('');
- const identity=wfIsEmployeeTrial()?'<p>打卡員工：'+personLabel(sel)+'；所屬分店：'+esc(branch(person(sel)?.branch_id)?.name||'—')+'</p>':app.mode==='demo'?'<div class="field"><label for="punchMember">員工</label><select id="punchMember">'+options(app.data.members,x=>x.display_name,sel)+'</select></div>':
-  '<p>打卡員工：'+(own?personLabel(own.member):'未確認在職身分')+'；所屬分店：'+esc(own?branch(own.branch)?.name||'未設定':'—')+'</p>'+
+ const identity=app.mode==='demo'&&!wfIsEmployeeTrial()?'<div class="field"><label for="punchMember">員工</label><select id="punchMember">'+options(app.data.members,x=>x.display_name,sel)+'</select></div>':
+  '<p>打卡員工：'+(wfIsEmployeeTrial()?personLabel(sel):own?personLabel(own.member):'未確認在職身分')+'；所屬分店：'+esc(wfIsEmployeeTrial()?branch(person(sel)?.branch_id)?.name||'未設定':own?branch(own.branch)?.name||'未設定':'—')+'</p>'+
   (navigator.onLine===false?'<p class="notice warning">目前沒有網路，請連線後確認最近一次打卡。</p>':'');
  $('appContent').innerHTML='<div class="split">'+panel('快速打卡',identity+
   '<p class="muted">點選打卡即可；若公司要求定位，請允許瀏覽器取得位置。</p><div class="flex">'+buttons+
@@ -1790,14 +1790,20 @@ function wfUnreadPage(){
 }
 function wfInboxRows(){
  const all=app.data?.notifications||[];
- if(app.mode==='demo')return all.filter(n=>n.recipient_member_id===getSelected());
  const unread=wfUnreadPage();
+ if(app.mode==='demo')return unread?(unread.rows||[]):all.filter(n=>n.recipient_member_id===getSelected()).sort(wfRequestHistoryOrder).slice(0,200);
  return unread?(unread.rows||[]):all.filter(n=>n.tenant_id===app.tenantId&&person(n.recipient_member_id)?.user_id===app.user?.id);
 }
 function wfInboxUnreadParams(tenant,member){
  return new URLSearchParams({tenant_id:'eq.'+tenant,recipient_member_id:'eq.'+member,read_at:'is.null'});
 }
 async function wfLoadUnreadInbox(direction='first'){
+ if(wfIsEmployeeTrial()&&app.tab==='inbox'){
+  const old=wfUnreadPage();if(direction==='next'&&!(old?.rows&&old.more)||direction==='prior'&&!(old?.rows&&old.cursors.length))return;
+  const cursors=direction==='next'?[...old.cursors,old.rows.at(-1)]:direction==='prior'?old.cursors.slice(0,-1):[],cursor=cursors.at(-1);
+  const rows=(app.data.notifications||[]).filter(n=>n.recipient_member_id===getSelected()&&!n.read_at&&(!cursor||wfRequestHistoryOrder(cursor,n)<0)).sort(wfRequestHistoryOrder);
+  wfUnreadInbox={key:wfInboxScope(),data:app.data,cursors,rows:rows.slice(0,wfInboxPageSize),more:rows.length>wfInboxPageSize,error:null};render();return;
+ }
  if(app.mode!=='real'||app.tab!=='inbox'||!app.token||!app.user?.id||!app.tenantId)throw Error('請先確認企業登入');
  const old=wfUnreadPage();
  if(direction==='next'&&!(old?.rows&&old.more)||direction==='prior'&&!(old?.rows&&old.cursors.length))return;
@@ -1858,7 +1864,7 @@ async function wfMarkInboxRead(id){
 function showInbox(){
  heading();
  const sel=getSelected(),page=wfUnreadPage(),visible=wfInboxRows();
- const controls=app.mode==='real'?'<div class="toolbar">'+
+ const controls=(app.mode==='real'||wfIsEmployeeTrial())?'<div class="toolbar">'+
   '<button type="button" class="btn small" data-extra="inboxRecent" aria-pressed="'+!page+'">最近通知</button>'+
   '<button type="button" class="btn small" data-extra="inboxUnread" aria-pressed="'+Boolean(page)+'">查詢未讀</button></div>'+
   '<p class="muted">'+(page?'按時間由新到舊查詢本人的所有未讀通知。':'顯示最近 200 筆；較早的未讀通知可用「查詢未讀」查看。')+'</p>':'';
@@ -1874,7 +1880,7 @@ function showInbox(){
   (page.cursors.length?'<button type="button" class="btn small" data-extra="inboxPrior">上一頁</button>':'')+
   (page.more?'<button type="button" class="btn small" data-extra="inboxNext">下一頁</button>':'')+'</div>':'';
  $('appContent').innerHTML=
- (app.mode==='demo'?'<div class="toolbar"><div class="field"><label for="notificationMember">示範員工</label><select id="notificationMember">'+options(app.data.members||[],x=>x.display_name,sel)+'</select></div></div>':'')+
+ (app.mode==='demo'&&!wfIsEmployeeTrial()?'<div class="toolbar"><div class="field"><label for="notificationMember">示範員工</label><select id="notificationMember">'+options(app.data.members||[],x=>x.display_name,sel)+'</select></div></div>':'')+
  panel('站內通知',controls+content+nav)+
  '';
 }
@@ -4597,28 +4603,14 @@ async function refreshLineStatus(){
   if(app.tab==='line')render();
  }
 }
-const priorLineRender=render;
-render=function(){
- priorLineRender();
- if(!app.data||app.tab!=='line')return;
+function wfRenderLinePage(){
  heading();
- if(app.mode==='demo'){
-  const d=app.data.trialLine||wfTrialSetup.line;
-  $('appContent').innerHTML=panel('LINE 通知中心',
-   '<p class="muted">以下是虛構的通知紀錄。可模擬發送，不會呼叫 LINE 或傳送真實訊息。</p>'+
-   '<div class="cards">'+stat('已綁定 LINE 員工',d.linked)+stat('等待發送',d.pending)+stat('已交由 LINE 發送',d.sent)+stat('未發送',d.skipped)+'</div>'+
-   '<div class="flex"><button class="btn primary" data-trial-line="send">模擬發送待處理通知（最多 5 筆）</button><button class="btn" data-trial-line="reset">重設示範</button></div>'+
-   '<h3>通知紀錄</h3>'+table(['通知內容','狀態'],(d.rows.length?d.rows:[['班表已發布','等待發送'],['請假申請已核准','等待發送'],['出勤異常提醒','已發送（示範）']]).map(row=>tr(row.map(esc)))));
-  return;
- }
- const info=app.lineState||{};
- const cfg=app.lineConfig||{};
- const delivery=app.lineDelivery;
+ const trial=app.mode==='demo',info=trial?{linked:!!app.data.employeeTrialLine?.[getSelected()]}:app.lineState||{};
+ const cfg=trial?{liffId:'trial',messagingConfigured:true}:app.lineConfig||{};
+ const delivery=trial?(app.data.trialLine||wfTrialSetup.line):app.lineDelivery;
  const activeMiniConfig=cfg.miniEnvironments?.[wfMiniEnvironment];
  const activeLiffId=wfMiniMode&&!wfEmployeeMode?activeMiniConfig?.liffId:cfg.liffId;
- const linkInfo=app.mode==='demo'
-  ?'<div class="notice">登入企業帳號後即可綁定 LINE 並接收通知。</div>'
-  :!app.token?'<div class="notice">請先登入企業帳號。</div>'
+ const linkInfo=!trial&&!app.token?'<div class="notice">請先登入企業帳號。</div>'
   :'<div class="bar-row"><span>我的 LINE 帳號</span><strong>'+
      esc(info.error?'無法確認：'+wfUserError(info.error):info.linked?'已綁定':'尚未綁定')+'</strong></div>'+
    (!activeLiffId?'<p class="notice">目前無法綁定 LINE，請稍後再試。</p>':'')+
@@ -4627,7 +4619,7 @@ render=function(){
      (info.linked?'<button class="btn" data-line="unbind">解除我的綁定</button>':'')+
      '<button class="btn" data-line="refresh">重新檢查</button></div>'+
    '<p class="muted">在職員工登入企業帳號後，即可綁定自己的 LINE。</p>';
- const controls=app.mode==='real'&&['owner','hr'].includes(role())?
+ const controls=['owner','hr'].includes(role())?
    (delivery?.error?'<div class="notice">暫時無法查詢通知發送紀錄：'+esc(wfUserError(delivery.error))+'</div>':
     delivery?'<div class="bar-row"><span>已綁定 LINE 員工</span><strong>'+esc(delivery.linked)+'</strong></div>'+
      '<div class="bar-row"><span>等待發送</span><strong>'+esc(delivery.pending)+'</strong></div>'+
@@ -4639,21 +4631,34 @@ render=function(){
   panel('我的 LINE 帳號綁定',linkInfo)+
   panel('LINE 通知中心',
   '<p class="muted">班表發布、排班異動、申請結果及出勤異常會顯示站內通知。完成 LINE 綁定後，也可接收 LINE 通知。</p>'+
-  '<div class="notice">通知由工作怪獸 LINE 官方帳號發送。</div>'+
+  '<div class="notice">'+(trial?'試用版僅模擬操作，不會發送真實 LINE 訊息。':'通知由工作怪獸 LINE 官方帳號發送。')+'</div>'+
   controls+
   '<p class="muted">LINE API 已接受不代表收件人已讀；實際送達與額度依 LINE 平台記錄。</p>');
+}
+const priorLineRender=render;
+render=function(){
+ priorLineRender();
+ if(app.data&&app.tab==='line')wfRenderLinePage();
 };
-document.addEventListener('click',e=>{
- const btn=e.target.closest('#appContent [data-trial-line]');if(!btn||app.mode!=='demo'||app.tab!=='line')return;
- const snapshot=wfTrialRead(),d=snapshot.trialLine||structuredClone(wfTrialSetup.line);
- if(btn.dataset.trialLine==='reset'){Object.assign(d,{linked:8,pending:6,sent:24,skipped:2,rows:[]});}
- else if(btn.dataset.trialLine==='send'){
-  const count=Math.min(5,d.pending);d.pending-=count;d.sent+=count;
-  if(count)d.rows.unshift(['本次模擬發送 '+count+' 筆通知','已發送（示範）']);
+async function wfTrialLineAction(action){
+ if(app.mode!=='demo'||app.tab!=='line')return;
+ if(action==='refresh'){render();return;}
+ if(!['bind','unbind','flush'].includes(action))return;
+ if(action==='unbind'&&!confirm('確定解除 LINE 通知綁定？'))return;
+ const snapshot=wfTrialRead(),delivery=snapshot.trialLine||structuredClone(wfTrialSetup.line);
+ if(action==='flush'){
+  if(!['owner','hr'].includes(role()))throw Error('只有企業負責人與人資可發送');
+  const count=Math.min(5,delivery.pending);delivery.pending-=count;delivery.sent+=count;
   banner(count?'已模擬發送 '+count+' 筆，未傳送真實 LINE 訊息':'目前沒有待發送通知');
+ }else{
+  const id=getSelected();if(!id||!snapshot.members.some(m=>m.id===id&&m.status==='active'))throw Error('無法確認員工身分');
+  const linked=!!snapshot.employeeTrialLine?.[id],next=action==='bind';
+  snapshot.employeeTrialLine={...snapshot.employeeTrialLine,[id]:next};
+  if(linked!==next)delivery.linked=Math.max(0,delivery.linked+(next?1:-1));
+  banner(next?'已模擬綁定 LINE 帳號':'已模擬解除 LINE 綁定');
  }
- try{snapshot.trialLine=d;wfTrialPersist(snapshot);app.data=snapshot;render();}catch(error){banner(error.message,true);void reload(true);}
-});
+ snapshot.trialLine=delivery;wfTrialPersist(snapshot);app.data=snapshot;render();
+}
 const previousLineTab=setTab;
 setTab=function(tab){
  previousLineTab(tab);
@@ -4726,6 +4731,7 @@ document.addEventListener('click',async e=>{
  if(b.disabled)return;
  b.disabled=true;
  try{
+  if(app.mode==='demo'){await wfTrialLineAction(b.dataset.line);return;}
   if(b.dataset.line==='bind')await connectWorkforceLine();
   else if(b.dataset.line==='refresh')await refreshLineStatus();
   else if(b.dataset.line==='unbind'){
@@ -4765,15 +4771,10 @@ schedule=function(){
 };
 function showScheduleRulesForm(){
  if(!(app.mode==='demo'||['owner','hr'].includes(role())))throw Error('只有企業負責人或人資可以修改');
- const r=app.data?.scheduleRules||{},demo=app.mode==='demo';
- const rest=demo?'min="0" max="660"':'min="0" max="1440"';
- // The existing company rule RPC stores whole minutes, not 30/60-minute buckets.
- const maxShift=demo?selectField('max_shift_minutes',
-  [0,480,540,600,660,720,780,840].map(x=>'<option value="'+x+'" '+(Number(r.max_shift_minutes||0)===x?'selected':'')+'>'+x+' 分鐘</option>').join('')):
-  input('max_shift_minutes','number',r.max_shift_minutes??0,'min="0" max="1440" step="1"');
- const maxWeek=demo?selectField('max_week_minutes',
-  [0,2400,2880,3360].map(x=>'<option value="'+x+'" '+(Number(r.max_week_minutes||0)===x?'selected':'')+'>'+x+' 分鐘</option>').join('')):
-  input('max_week_minutes','number',r.max_week_minutes??0,'min="0" max="10080" step="1"');
+ const r=app.data?.scheduleRules||{};
+ const rest='min="0" max="1440" step="1"';
+ const maxShift=input('max_shift_minutes','number',r.max_shift_minutes??0,'min="0" max="1440" step="1"');
+ const maxWeek=input('max_week_minutes','number',r.max_week_minutes??0,'min="0" max="10080" step="1"');
  showExtraForm('企業排班規則','schedule_rules',[
   {name:'effective_from',label:'規則生效日',html:input('effective_from','date',r.effective_from||today())},
   {name:'min_rest_minutes',label:'班間最低休息分鐘（0 不限制）',
@@ -7483,14 +7484,12 @@ function wfEmployeeTrialRender(){
  main.insertAdjacentHTML('beforeend',wfTrialSwapConsentPanel(id));
  }else if(app.tab==='approvals'){wfTrialReviewQueue();
  }else if(app.tab==='inbox'){
-  const notes=(app.data.notifications||[]).filter(n=>n.recipient_member_id===id);
-  main.innerHTML=panel('站內通知',table(['通知','內容','時間','狀態','操作'],notes.map(n=>tr([esc(n.title),esc(n.body),esc(taiStamp(n.created_at)),n.read_at?'已讀':'未讀',n.read_at?'—':'<button class="btn small" data-action="readNotice" data-id="'+esc(n.id)+'">標記已讀</button>']))));
+  showInbox();
  }else if(app.tab==='reports'){reports();}
  else if(app.tab==='anomalies'){
   renderAttendanceCases();
  }else if(app.tab==='line'){
-  const linked=!!app.data.employeeTrialLine?.[id];
-  main.innerHTML=panel('我的 LINE 帳號','<p>目前狀態：<strong>'+(linked?'已模擬綁定':'尚未綁定')+'</strong></p><button class="btn primary" data-employee-trial-line>'+(linked?'模擬解除綁定':'模擬綁定 LINE')+'</button>');
+  wfRenderLinePage();
  }
 }
 document.addEventListener('change',e=>{
@@ -7501,9 +7500,7 @@ document.addEventListener('change',e=>{
 document.addEventListener('click',e=>{
  if(!wfIsEmployeeTrial())return;
  const tab=e.target.closest('[data-employee-trial-tab]');if(tab){setTab(tab.dataset.employeeTrialTab);return;}
- if(e.target.closest('[data-employee-trial-line]')){
-  const id=getSelected(),d=wfTrialRead();d.employeeTrialLine={...d.employeeTrialLine,[id]:!d.employeeTrialLine?.[id]};wfTrialPersist(d);void reload(true);
- }
+
 });
 // Keep read-only schedule tabs available without offering write operations.
 const wfOrgPermissionRender=render;

@@ -201,8 +201,12 @@ test('Trial setup is locally editable and location requires an explicit click',(
  assert.ok(app.includes("locate.addEventListener('click'"));
  assert.ok(app.includes('navigator.geolocation.getCurrentPosition(pos=>'));
  assert.ok(app.includes('if(!active())return;'));
- assert.ok(app.includes('data-trial-line="send"'));
- assert.ok(app.includes("if(!btn||app.mode!=='demo'||app.tab!=='line')return"));
+ assert.ok(app.includes('data-line="flush"'));
+ assert.ok(app.includes("if(app.mode!=='demo'||app.tab!=='line')return"));
+ assert.ok(app.includes("if(app.mode==='demo'){await wfTrialLineAction(b.dataset.line);return;}"));
+ assert.equal((app.match(/function wfRenderLinePage\(/g)||[]).length,1);
+ assert.ok(!app.includes('data-trial-line='));
+ assert.ok(!app.includes('data-employee-trial-line'));
 });
 
 
