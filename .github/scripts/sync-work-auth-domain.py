@@ -6,7 +6,7 @@ import urllib.request
 
 PROJECT = "unapiwajmgqqtdkixaab"
 URL = "https://api.supabase.com/v1/projects/" + PROJECT + "/config/auth"
-REDIRECT = "https://hub-google.github.io/Work/**"
+REDIRECT = "https://lab-google.github.io/Work/**"
 TOKEN = os.environ.get("SUPABASE_ACCESS_TOKEN", "")
 if not TOKEN:
     raise SystemExit("Missing encrypted Supabase access token")

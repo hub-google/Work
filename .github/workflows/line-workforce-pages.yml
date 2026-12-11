@@ -79,7 +79,7 @@ jobs:
       - name: 確認線上版本
         run: |
           for i in $(seq 1 30); do
-            actual=$(curl -fsS https://hub-google.github.io/Work/build.txt || true)
+            actual=$(curl -fsS https://lab-google.github.io/Work/build.txt || true)
             if [ "$actual" = "$GITHUB_SHA" ]; then exit 0; fi
             sleep 5
           done
