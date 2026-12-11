@@ -263,7 +263,7 @@ test('HR sidebar remains usable with expanded PRD sections on desktop and mobile
  assert.match(css,/@media \(max-width:760px\)\{[^}]*100dvh/);
  assert.doesNotMatch(src,/organizeWorkforceMenu|nav\.dataset\.wfGrouped=|nav\.appendChild\(/);
  for(const [entry,tabs] of [
-  ['admin',['overview','org','employees','locations','schedule','requests','settings','anomalies','reports','periods','backup','line']],
+  ['admin',['overview','locations','org','employees','schedule','requests','settings','anomalies','reports','periods','backup','line']],
   ['employee',['overview','schedule','punch','requests','approvals','inbox','reports','anomalies','line']],
   ['mini',['overview','schedule','punch','requests','approvals','inbox','reports','anomalies','line']]
  ]){
